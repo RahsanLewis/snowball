@@ -1,6 +1,7 @@
 import { requireUser } from "@/lib/auth";
 import { assertSameOrigin, errorMessage, failure, json, readBody, RequestError } from "@/lib/http";
-import { fetchAccess, fetchCards, plaid } from "@/lib/plaid";
+import { addDerivedAprs } from "@/lib/derived-apr";
+import { fetchAccess, fetchCards, fetchTransactions, plaid } from "@/lib/plaid";
 import { addConnection, listConnections, markConnectionError, saveAccess, saveCards, withAccountLock } from "@/lib/store";
 
 export const runtime = "nodejs";
@@ -24,10 +25,14 @@ export async function POST(request: Request) {
         await plaid().itemRemove({ access_token: data.access_token }).catch(() => {});
         throw new RequestError("We couldn’t save this connection. Please try again.", 500);
       }
-      try { await saveCards(user.id, data.item_id, await fetchCards(data.access_token)); }
-      catch (error) { await markConnectionError(user.id, data.item_id, errorMessage(error)); }
-      // Access only decides which consent prompts to show; a refresh records it if this fails.
-      try { await saveAccess(user.id, data.item_id, await fetchAccess(data.access_token)); } catch {}
+      // Access decides which prompts to show and whether transactions can be read; a refresh records it if this fails.
+      let allowed: string[] = [];
+      try { const access = await fetchAccess(data.access_token); allowed = access.allowed; await saveAccess(user.id, data.item_id, access); } catch {}
+      try {
+        const fetched = await fetchCards(data.access_token);
+        const cards = await addDerivedAprs(fetched.cards, allowed, [], (accountIds, from, to) => fetchTransactions(data.access_token, accountIds, from, to));
+        await saveCards(user.id, data.item_id, { ...fetched, cards });
+      } catch (error) { await markConnectionError(user.id, data.item_id, errorMessage(error)); }
       return json({ connections: await listConnections(user.id) });
     });
   } catch (error) { return failure(error); }

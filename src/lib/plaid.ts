@@ -1,6 +1,7 @@
 import "server-only";
 import { Configuration, PlaidApi, PlaidEnvironments } from "plaid";
 import type { Card, StatementSummary } from "./types";
+import type { CardTransaction } from "./derived-apr";
 
 export function plaid() {
   const clientId = process.env.PLAID_CLIENT_ID;
@@ -51,8 +52,27 @@ export async function fetchCards(accessToken: string): Promise<{ cards: Card[]; 
       currency: account.balances.iso_currency_code ?? account.balances.unofficial_currency_code ?? null,
       minimumPayment: liability?.minimum_payment_amount ?? null,
       dueDate: liability?.next_payment_due_date ?? null,
-      aprs: (liability?.aprs ?? []).map((apr) => ({ percentage: apr.apr_percentage, type: apr.apr_type })),
+      aprs: (liability?.aprs ?? []).map((apr) => ({ percentage: apr.apr_percentage, type: apr.apr_type, balance: apr.balance_subject_to_apr ?? null })),
     };
   });
   return { cards, fetchedAt: new Date().toISOString() };
+}
+
+// Posted and pending transactions for the given card accounts between two dates (inclusive),
+// for working out derived APRs. Callers use them in memory only; they are never saved.
+export async function fetchTransactions(accessToken: string, accountIds: string[], from: string, to: string): Promise<CardTransaction[]> {
+  const transactions: CardTransaction[] = [];
+  for (let total = Infinity; transactions.length < total;) {
+    const { data } = await plaid().transactionsGet({
+      access_token: accessToken, start_date: from, end_date: to,
+      options: { account_ids: accountIds, count: 500, offset: transactions.length, include_personal_finance_category: true },
+    });
+    total = data.total_transactions;
+    if (!data.transactions.length) break;
+    transactions.push(...data.transactions.map((transaction) => ({
+      accountId: transaction.account_id, date: transaction.date, amount: transaction.amount, pending: transaction.pending,
+      category: transaction.personal_finance_category?.detailed ?? null, name: transaction.name,
+    })));
+  }
+  return transactions;
 }

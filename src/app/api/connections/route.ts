@@ -1,6 +1,7 @@
 import { requireUser } from "@/lib/auth";
 import { assertSameOrigin, errorMessage, failure, json, readBody, RequestError } from "@/lib/http";
-import { fetchAccess, fetchCards, plaid } from "@/lib/plaid";
+import { addDerivedAprs } from "@/lib/derived-apr";
+import { fetchAccess, fetchCards, fetchTransactions, plaid } from "@/lib/plaid";
 import { accessTokenFor, listConnections, markConnectionError, removeConnection, saveAccess, saveCards, withAccountLock } from "@/lib/store";
 
 export const runtime = "nodejs";
@@ -16,14 +17,19 @@ export async function POST(request: Request) {
     assertSameOrigin(request);
     const user = await requireUser();
     return await withAccountLock(user.id, async () => {
-      await Promise.all((await listConnections(user.id)).map(async ({ id }) => {
+      await Promise.all((await listConnections(user.id)).map(async ({ id, cards: previous, access: saved }) => {
         let token: string;
+        let fetched: Awaited<ReturnType<typeof fetchCards>>;
         try {
           token = (await accessTokenFor(user.id, id))!;
-          await saveCards(user.id, id, await fetchCards(token));
+          fetched = await fetchCards(token);
         } catch (error) { await markConnectionError(user.id, id, errorMessage(error)); return; }
-        // Access only decides which consent prompts to show; keep the last known value on failure.
-        try { await saveAccess(user.id, id, await fetchAccess(token)); } catch {}
+        // Access decides which prompts to show and whether transactions can be read; keep the last known value on failure.
+        let allowed = saved;
+        try { const access = await fetchAccess(token); allowed = access.allowed; await saveAccess(user.id, id, access); } catch {}
+        const cards = await addDerivedAprs(fetched.cards, allowed, previous, (accountIds, from, to) => fetchTransactions(token, accountIds, from, to));
+        try { await saveCards(user.id, id, { ...fetched, cards }); }
+        catch (error) { await markConnectionError(user.id, id, errorMessage(error)); }
       }));
       return json({ connections: await listConnections(user.id) });
     });
