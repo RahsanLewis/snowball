@@ -16,24 +16,31 @@ async function api<T>(path: string, method = "GET", body?: unknown): Promise<T> 
   return data as T;
 }
 
+export type AccessKind = "transactions" | "statements";
+
+// One Link flow: connecting a new bank, or (with connectionId) allowing more access for an
+// existing connection in update mode. returnPath is where the person started.
+type LinkSession = { token: string; connectionId?: string; access?: AccessKind; returnPath: string; receivedRedirectUri?: string };
+
 // OAuth banks send the browser away and back to /oauth, where Link must reopen with the same token.
-// The token lives in this tab's sessionStorage only for that round trip; it can't read data by itself.
-const LINK_TOKEN_KEY = "snowball.linkToken";
+// The session lives in this tab's sessionStorage only for that round trip; the token can't read data by itself.
+const LINK_SESSION_KEY = "snowball.linkSession";
 export const OAUTH_PATH = "/oauth";
 function storage(): Storage | null {
   try { return window.sessionStorage; } catch { return null; }
 }
-export function savedLinkToken(): string | null {
-  try { return storage()?.getItem(LINK_TOKEN_KEY) ?? null; } catch { return null; }
-}
-function saveLinkToken(token: string | null) {
+export function savedLinkSession(): LinkSession | null {
   try {
-    if (token) storage()?.setItem(LINK_TOKEN_KEY, token);
-    else storage()?.removeItem(LINK_TOKEN_KEY);
+    const saved = JSON.parse(storage()?.getItem(LINK_SESSION_KEY) ?? "null");
+    return saved && typeof saved.token === "string" && typeof saved.returnPath === "string" ? saved : null;
+  } catch { return null; }
+}
+function saveLinkSession(session: LinkSession | null) {
+  try {
+    if (session) storage()?.setItem(LINK_SESSION_KEY, JSON.stringify(session));
+    else storage()?.removeItem(LINK_SESSION_KEY);
   } catch { /* without storage, OAuth banks can't resume; other banks still work */ }
 }
-
-type LinkSession = { token: string; receivedRedirectUri?: string };
 
 function LinkFlow({ token, receivedRedirectUri, onSuccess, onExit }: {
   token: string;
@@ -65,6 +72,7 @@ type Connections = {
   error: string;
   disabled: boolean;
   connect: () => Promise<void>;
+  allowAccess: (connectionId: string, access: AccessKind) => Promise<void>;
   refresh: () => Promise<boolean>;
   disconnect: (id: string) => Promise<boolean>;
 };
@@ -90,18 +98,22 @@ export function ConnectionsProvider({ enabled, children }: { enabled: boolean; c
   const path = useRef(pathname);
   useEffect(() => { path.current = pathname; }, [pathname]);
 
-  // Ending Link forgets the saved token; after an OAuth return, the person goes back to the overview.
+  const linkRef = useRef<LinkSession | null>(null);
+  const startLink = useCallback((session: LinkSession) => { linkRef.current = session; saveLinkSession(session); setLink(session); }, []);
+
+  // Ending Link forgets the saved session; after an OAuth return, the person goes back where they started.
   const endLink = useCallback(() => {
-    saveLinkToken(null); setLink(null);
-    if (path.current === OAUTH_PATH) { path.current = "/"; router.replace("/"); }
+    const returnPath = linkRef.current?.returnPath ?? "/";
+    linkRef.current = null; saveLinkSession(null); setLink(null);
+    if (path.current === OAUTH_PATH) { path.current = returnPath; router.replace(returnPath); }
   }, [router]);
 
-  // Returning from an OAuth bank: resume Link with the saved token and the full return URL.
+  // Returning from an OAuth bank: resume Link with the saved session and the full return URL.
   useEffect(() => {
     if (!enabled || pathname !== OAUTH_PATH) return;
-    const token = savedLinkToken();
-    if (token) { setBusy("Finishing connection"); setLink({ token, receivedRedirectUri: window.location.href }); }
-  }, [enabled, pathname]);
+    const session = savedLinkSession();
+    if (session) { setBusy("Finishing with your bank"); startLink({ ...session, receivedRedirectUri: window.location.href }); }
+  }, [enabled, pathname, startLink]);
 
   useEffect(() => {
     setData({ connections: [] }); setError(""); setMessage(null);
@@ -118,8 +130,19 @@ export function ConnectionsProvider({ enabled, children }: { enabled: boolean; c
     endLink(); setBusy(null); setMessage({ text, path: path.current });
   }, [endLink]);
 
-  const connected = useCallback(async (publicToken: string | null, metadata: PlaidLinkOnSuccessMetadata) => {
+  const linked = useCallback(async (publicToken: string | null, metadata: PlaidLinkOnSuccessMetadata) => {
+    const session = linkRef.current;
     endLink();
+    if (session?.connectionId) {
+      // Update mode keeps the connection's token; only its saved access changes.
+      setBusy("Saving access");
+      try {
+        setData(await api<DashboardData>("/api/connections/access", "POST", { id: session.connectionId }));
+        setMessage({ text: session.access === "statements" ? "Statement access allowed." : "Transaction access allowed.", path: path.current });
+      } catch (error) { setError(error instanceof Error ? error.message : "Couldn’t save the new access. Refresh to try again."); }
+      finally { setBusy(null); }
+      return;
+    }
     if (!publicToken) { setBusy(null); setError("Plaid did not return a connection token. Please connect again."); return; }
     setBusy("Saving connection");
     try {
@@ -132,8 +155,17 @@ export function ConnectionsProvider({ enabled, children }: { enabled: boolean; c
   async function connect() {
     setBusy("Opening Plaid"); setError(""); setMessage(null);
     try {
-      const { linkToken } = await api<{ linkToken: string }>("/api/plaid/link-token", "POST");
-      saveLinkToken(linkToken); setLink({ token: linkToken });
+      const { linkToken } = await api<{ linkToken: string }>("/api/plaid/link-token", "POST", {});
+      startLink({ token: linkToken, returnPath: path.current });
+    }
+    catch (error) { setError(error instanceof Error ? error.message : "Couldn’t open Plaid."); setBusy(null); }
+  }
+
+  async function allowAccess(connectionId: string, access: AccessKind) {
+    setBusy("Opening Plaid"); setError(""); setMessage(null);
+    try {
+      const { linkToken } = await api<{ linkToken: string }>("/api/plaid/link-token", "POST", { connectionId, access });
+      startLink({ token: linkToken, connectionId, access, returnPath: path.current });
     }
     catch (error) { setError(error instanceof Error ? error.message : "Couldn’t open Plaid."); setBusy(null); }
   }
@@ -153,11 +185,11 @@ export function ConnectionsProvider({ enabled, children }: { enabled: boolean; c
 
   const value: Connections = {
     data, loading, busy, message, error, disabled: loading || busy !== null,
-    connect, refresh: () => update("POST"), disconnect: (id) => update("DELETE", id),
+    connect, allowAccess, refresh: () => update("POST"), disconnect: (id) => update("DELETE", id),
   };
   return <ConnectionsContext.Provider value={value}>
     {children}
-    {link && <LinkFlow key={link.receivedRedirectUri ?? link.token} token={link.token} receivedRedirectUri={link.receivedRedirectUri} onSuccess={connected} onExit={finishLink} />}
+    {link && <LinkFlow key={link.receivedRedirectUri ?? link.token} token={link.token} receivedRedirectUri={link.receivedRedirectUri} onSuccess={linked} onExit={finishLink} />}
   </ConnectionsContext.Provider>;
 }
 

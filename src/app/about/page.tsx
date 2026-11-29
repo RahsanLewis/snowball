@@ -23,7 +23,8 @@ export default function AboutPage() {
     <p>A saved plan is flagged for recalculation when card details or the calendar month change.</p>
 
     <h2 id="connections">Bank connections</h2>
-    <p>Snowball connects to your bank through Plaid. You sign in on Plaid’s screen or your bank’s own website, so Snowball never sees your bank password. It reads card balances, APRs, minimum payments, and due dates only, and can’t move money.</p>
+    <p>Snowball connects to your bank through Plaid. You sign in on Plaid’s screen or your bank’s own website, so Snowball never sees your bank password. It reads card balances, APRs, minimum payments, and due dates, and can’t move money.</p>
+    <p>Some details aren’t in what banks share through Plaid, so Snowball asks before reading more. <strong>Allow transaction access</strong> lets it check the interest a bank actually charges. When a card has no APR, or a 0% rate with no end month, <strong>Get statement</strong> lets it read that card’s last 3 months of statements. Statements open as PDFs straight from your bank through Plaid and aren’t stored.</p>
     <p>Reconnecting the same institution can create duplicate cards, so disconnect the earlier connection first.</p>
 
     <h2 id="session">Sessions and storage</h2>

@@ -164,6 +164,10 @@ a.row:hover { background: var(--surface); }
 .details > div { display: flex; justify-content: space-between; gap: 1.05rem; padding: 0.95rem 0; border-bottom: 1px solid var(--line); }
 .details dt { color: var(--muted); }
 .details dd { margin: 0; text-align: right; font-weight: 500; font-variant-numeric: tabular-nums; }
+.statements { margin: 0 0 2.1rem; }
+.statements h2 { margin-bottom: 0.55rem; color: var(--muted); font-size: 0.87rem; font-weight: 500; }
+.statements > .muted { margin-bottom: 0.8rem; }
+.text-button.inline { padding: 0; color: var(--accent); }
 .apr-list { display: flex; flex-direction: column; gap: 0.15rem; }
 .apr-list small { margin-left: 0.4rem; color: var(--muted); font-size: 0.8rem; font-weight: 400; }
 
