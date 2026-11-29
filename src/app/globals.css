@@ -167,7 +167,7 @@ a.row:hover { background: var(--surface); }
 .statements { margin: 0 0 2.1rem; }
 .statements h2 { margin-bottom: 0.55rem; color: var(--muted); font-size: 0.87rem; font-weight: 500; }
 .statements > .muted { margin-bottom: 0.8rem; }
-.text-button.inline { padding: 0; color: var(--accent); }
+.access-line { margin: -0.25rem 0 0.55rem; font-size: 0.85rem; }
 .apr-list { display: flex; flex-direction: column; gap: 0.15rem; }
 .apr-list small { margin-left: 0.4rem; color: var(--muted); font-size: 0.8rem; font-weight: 400; }
 

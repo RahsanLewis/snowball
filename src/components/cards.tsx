@@ -3,19 +3,29 @@
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import { needsStatement } from "@/lib/card-facts";
+import { missingAccess, needsStatement } from "@/lib/card-facts";
 import { dueDate, money } from "@/lib/format";
 import type { Card, Connection, StatementSummary } from "@/lib/types";
 import { useConnections } from "./connections-provider";
 
 const cardHref = (id: string) => `/cards/${encodeURIComponent(id)}`;
 
+const accessNames: Record<string, string> = { liabilities: "card details", transactions: "transactions", statements: "statements" };
+// The access Snowball uses, in plain words, so a person can check what each bank shares.
+function accessSummary(connection: Connection): string {
+  const allowed = ["liabilities", "transactions", "statements"].filter((product) => connection.access.includes(product)).map((product) => accessNames[product]);
+  const missing = missingAccess(connection).map((product) => accessNames[product]);
+  return [allowed.length ? `Access: ${allowed.join(", ")}` : "Access not checked yet; select Refresh", missing.length ? `not yet allowed: ${missing.join(", ")}` : ""].filter(Boolean).join(" · ");
+}
+
 export function CardList() {
-  const { data, loading, disabled, connect, allowAccess, refresh, disconnect } = useConnections();
+  const { data, loading, disabled, connect, updateAllBanks, refresh, disconnect } = useConnections();
+  const needsUpdate = data.connections.some((connection) => missingAccess(connection).length > 0);
   return <>
     <header className="page-head">
       <h1>Cards</h1>
       <div className="actions">
+        {needsUpdate && <button className="secondary" disabled={disabled} onClick={() => void updateAllBanks()}>Update all banks</button>}
         {data.connections.length > 0 && <button className="secondary" disabled={disabled} onClick={() => void refresh()}>Refresh</button>}
         <button className="primary" disabled={disabled} onClick={() => void connect()}>Connect card</button>
       </div>
@@ -28,10 +38,7 @@ export function CardList() {
           {/* Card pages hold the disconnect action; an institution without cards needs it here. */}
           {!connection.cards.length && <button className="text-button" disabled={disabled} onClick={() => void disconnect(connection.id)}>Disconnect</button>}
         </div>
-        {connection.cards.length > 0 && !connection.access.includes("transactions") && <p className="notice">
-          Snowball uses this bank’s transactions to check the interest it actually charges.{" "}
-          <button className="text-button inline" disabled={disabled} onClick={() => void allowAccess(connection.id, "transactions")}>Allow transaction access</button>
-        </p>}
+        <p className="muted access-line">{accessSummary(connection)}</p>
         {connection.error && <p className="notice error" role="alert">{connection.error}{connection.fetchedAt ? " Showing previously fetched details." : ""}</p>}
         {connection.cards.length > 0 && <ul className="rows">{connection.cards.map((card) => <li key={card.id}>
           <Link className="row" href={cardHref(card.id)}>
@@ -107,8 +114,9 @@ const monthName = (statement: StatementSummary) =>
 // A card's statements from Plaid, once the person allows statement access for its bank. Offered
 // when Plaid's card details leave a fact unknown (no APR, or a 0% promo with no end month).
 function Statements({ connection, card }: { connection: Connection; card: Card }) {
-  const { disabled, allowAccess } = useConnections();
+  const { disabled, updateAllBanks } = useConnections();
   const allowed = connection.access.includes("statements");
+  const offered = connection.offered.includes("statements");
   const [statements, setStatements] = useState<StatementSummary[] | null>(null);
   const [error, setError] = useState("");
 
@@ -128,12 +136,15 @@ function Statements({ connection, card }: { connection: Connection; card: Card }
 
   if (!allowed) {
     if (!needsStatement(card)) return null;
+    const gap = card.aprs.length
+      ? `${connection.institution} reports a 0% rate but not when it ends; the card’s statement shows the end month and the rate after it.`
+      : `${connection.institution} doesn’t report this card’s APR; the card’s statement shows it.`;
     return <section className="statements">
       <h2>Statement</h2>
-      <p className="muted">{card.aprs.length
-        ? `${connection.institution} reports a 0% rate but not when it ends. The card’s statement shows the end month and the rate after it.`
-        : `${connection.institution} doesn’t report this card’s APR. The card’s statement shows it.`}</p>
-      <button className="secondary" disabled={disabled} onClick={() => void allowAccess(connection.id, "statements")}>Get statement from {connection.institution}</button>
+      {offered
+        ? <><p className="muted">{gap} Statement access hasn’t been allowed for this bank yet.</p>
+          <button className="secondary" disabled={disabled} onClick={() => void updateAllBanks()}>Update all banks</button></>
+        : <p className="muted">{gap} {connection.institution} doesn’t offer statements through Plaid.</p>}
     </section>;
   }
   return <section className="statements">
