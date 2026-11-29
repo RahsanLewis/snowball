@@ -15,7 +15,6 @@ export function AppHeader({ signedIn }: { signedIn: boolean }) {
         <Link key={href} href={href} aria-current={current(href) ? "page" : undefined}>{label}</Link>)}
       </nav>
       <div className="topbar-end">
-        <span className="sandbox" title="Test accounts only">Sandbox</span>
         <Link className="icon-link" href="/about" aria-label="About Snowball" aria-current={current("/about") ? "page" : undefined}>?</Link>
         {signedIn
           ? <Link className="account-link" href="/account" aria-current={current("/account") ? "page" : undefined}>Account</Link>

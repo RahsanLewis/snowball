@@ -65,3 +65,14 @@ test("the lock is released when the action fails", async () => {
   await assert.rejects(store.withAccountLock(userA, async () => { throw new Error("boom"); }), /boom/);
   assert.equal(await store.withAccountLock(userA, async () => "free"), "free");
 });
+
+test("the Sandbox cleanup migration removes every saved connection and payoff plan", async () => {
+  await store.addConnection(userA, { id: "item-sandbox-a", institution: "Test Bank", accessToken: "access-sandbox-old-a" });
+  await store.addConnection(userB, { id: "item-sandbox-b", institution: "Test Bank", accessToken: "access-sandbox-old-b" });
+  await store.savePayoffPlan(userA, { monthlyPayment: 100 });
+  assert.equal((await store.listConnections(userA)).length > 0, true);
+  await testDb.applyMigration("0001_remove_sandbox_data");
+  assert.deepEqual(await store.listConnections(userA), []);
+  assert.deepEqual(await store.listConnections(userB), []);
+  assert.equal(await store.getPayoffPlan(userA), null);
+});

@@ -22,8 +22,9 @@ export default function AboutPage() {
     <p>Refreshing fetches the details Plaid currently has, which may not be a live bank update. If a refresh fails, Snowball keeps showing the previously fetched details and says so. Each card page shows when its details were last fetched.</p>
     <p>A saved plan is flagged for recalculation when card details or the calendar month change.</p>
 
-    <h2 id="sandbox">Test mode</h2>
-    <p>This prototype uses Plaid Sandbox with test accounts only. Never enter real bank credentials. Reconnecting the same institution can create duplicate cards, so disconnect the earlier connection first.</p>
+    <h2 id="connections">Bank connections</h2>
+    <p>Snowball connects to your bank through Plaid. You sign in on Plaid’s screen or your bank’s own website, so Snowball never sees your bank password. It reads card balances, APRs, minimum payments, and due dates only, and can’t move money.</p>
+    <p>Reconnecting the same institution can create duplicate cards, so disconnect the earlier connection first.</p>
 
     <h2 id="session">Sessions and storage</h2>
     <p>You sign in with email and password or Google, and your connections and saved plan belong to your account; nobody else signed in can see them. They’re stored with your account and kept across server restarts.</p>

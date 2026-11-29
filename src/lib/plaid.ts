@@ -7,7 +7,7 @@ export function plaid() {
   const secret = process.env.PLAID_SECRET;
   if (!clientId || !secret) throw new Error("PLAID_NOT_CONFIGURED");
   return new PlaidApi(new Configuration({
-    basePath: PlaidEnvironments.sandbox,
+    basePath: PlaidEnvironments.production,
     baseOptions: { timeout: 20000, headers: { "PLAID-CLIENT-ID": clientId, "PLAID-SECRET": secret } },
   }));
 }

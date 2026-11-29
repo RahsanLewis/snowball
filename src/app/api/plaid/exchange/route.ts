@@ -10,8 +10,8 @@ export async function POST(request: Request) {
     assertSameOrigin(request);
     const user = await requireUser();
     const body = await readBody(request);
-    if (typeof body.publicToken !== "string" || !/^public-sandbox-[a-zA-Z0-9-]+$/.test(body.publicToken)) {
-      throw new RequestError("A valid Sandbox connection is required.");
+    if (typeof body.publicToken !== "string" || !/^public-production-[a-zA-Z0-9-]+$/.test(body.publicToken)) {
+      throw new RequestError("A valid bank connection is required.");
     }
     const publicToken = body.publicToken;
     return await withAccountLock(user.id, async () => {
