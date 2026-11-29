@@ -24,6 +24,18 @@ _Avoid_: Preview plan, quote
 The estimate a person chose to save. It is out of date when its cards or start month no longer match the current ones.
 _Avoid_: Saved estimate, stale plan, budget
 
+**Access**:
+What a person has allowed Snowball to read from a connection's institution through Plaid: card details, transactions, or statements. Each kind is allowed separately.
+_Avoid_: Permission, scope, product (except when discussing Plaid)
+
+**Statement**:
+The monthly document an institution issues for a card. It shows the card's interest table: each balance, the APR charged on it, and when any promo rate ends.
+_Avoid_: Bill, invoice
+
+**Promo rate**:
+A temporary APR, often 0%, that applies until an end month and then changes to another APR.
+_Avoid_: Intro APR, special APR (except when discussing Plaid)
+
 **Session**:
 A person's signed-in state with Snowball, from sign-in until sign-out or expiry.
 _Avoid_: Using it for saved account data
