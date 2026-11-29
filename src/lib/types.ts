@@ -7,8 +7,15 @@ export type Card = {
   currency: string | null;
   minimumPayment: number | null;
   dueDate: string | null;
-  aprs: { percentage: number; type: string }[];
+  // balance: the part of the card's balance this APR applies to, when the institution reports it.
+  aprs: { percentage: number; type: string; balance?: number | null }[];
+  // An APR Snowball worked out from recent interest charges; absent until transactions are read.
+  derivedApr?: DerivedApr | null;
 };
+
+// cycleEnds: the billing cycles it came from, newest first. matchesPlaid is null when the
+// institution reports no APR to compare with.
+export type DerivedApr = { percentage: number; cycleEnds: string[]; matchesPlaid: boolean | null };
 
 export type Connection = {
   id: string;
@@ -34,11 +41,13 @@ export type PlanPayment = {
   name: string;
   mask: string | null;
   institution: string;
+  // The card's highest APR with a balance; rates lists each rate balance it was modelled with.
   apr: number;
+  rates: { type: string; apr: number; balanceCents: number }[];
   paymentCents: number;
 };
 export type PayoffPlan = {
-  version: 2;
+  version: 3;
   years: number;
   months: number;
   startMonth: string;

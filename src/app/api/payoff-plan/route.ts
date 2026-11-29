@@ -11,7 +11,8 @@ export const dynamic = "force-dynamic";
 function fingerprint(connections: Connection[]) {
   return createHash("sha256").update(JSON.stringify(connections.map(({ id, institution, error, cards }) => ({
     id, institution, unavailable: !cards.length && !!error,
-    cards: cards.map(({ id, name, mask, balance, currency, minimumPayment, aprs }) => ({ id, name, mask, balance, currency, minimumPayment, aprs })),
+    cards: cards.map(({ id, name, mask, balance, currency, minimumPayment, dueDate, aprs, derivedApr }) =>
+      ({ id, name, mask, balance, currency, minimumPayment, dueDate, aprs, derivedApr: derivedApr?.percentage ?? null })),
   })))).digest("hex");
 }
 function quoteFor(estimate: unknown) {
@@ -22,8 +23,8 @@ export async function GET() {
   try {
     const user = await requireUser();
     const saved = await getPayoffPlan(user.id);
-    // Earlier manually entered plans must be reviewed in the new calculator, not treated as forecasts.
-    if (!saved || saved.version !== 2) return json({ plan: null, needsRecalculation: !!saved, stale: false });
+    // Plans from earlier calculators (manual entry, then monthly interest) must be recalculated, not treated as forecasts.
+    if (!saved || saved.version !== 3) return json({ plan: null, needsRecalculation: !!saved, stale: false });
     return json({ plan: saved, needsRecalculation: false,
       stale: saved.sourceFingerprint !== fingerprint(await listConnections(user.id)) || saved.startMonth !== monthKey(new Date()) });
   } catch (error) { return failure(error); }

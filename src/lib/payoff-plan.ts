@@ -1,4 +1,4 @@
-import type { Connection, PayoffPlan, PlanPayment } from "./types";
+import type { Card, Connection, PayoffPlan, PlanPayment } from "./types";
 
 export function monthKey(date: Date): string {
   return `${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, "0")}`;
@@ -17,9 +17,50 @@ export function monthsUntilTarget(target: unknown, now = new Date()): number | n
   return Number.isInteger(duration) && duration >= 1 && duration <= 1200 ? duration : null;
 }
 
-type Debt = Omit<PlanPayment, "paymentCents"> & { balanceCents: number; minimumCents: number };
 const maxCents = 1_000_000_000_000;
 const safeCents = (value: number) => Number.isSafeInteger(value) && value >= 0 && value <= maxCents;
+const validApr = (value: number) => Number.isFinite(value) && value >= 0 && value <= 1000;
+// A 0% purchase or special rate is a promo whose end Plaid never reports; don't guess it.
+const isPromo = (rate: { type: string; apr: number }) => rate.apr === 0 && ["purchase_apr", "special"].includes(rate.type);
+const PROMO_HOLD = "has a 0% promo rate, and its statement is needed to know when the 0% ends";
+
+// One rate balance: cents owed at this APR, plus interest accrued since it was last posted.
+type Rate = { type: string; apr: number; cents: number; accrued: number };
+type Debt = Omit<PlanPayment, "paymentCents" | "rates"> & { minimumCents: number; dueDay: number | null; rates: Rate[] };
+
+// Splits a card's balance into rate balances, or explains why it can't be done without guessing
+// (including a 0% promo, which holds the estimate).
+// Plaid's per-APR amounts are used only when they add up to the current balance; otherwise the
+// whole balance is charged the purchase APR (or the only APR the card has).
+function rateBalances(card: Card, balanceCents: number): Rate[] | string {
+  if (!card.aprs.length) {
+    const derived = card.derivedApr;
+    if (derived && validApr(derived.percentage)) return [{ type: "derived_apr", apr: derived.percentage, cents: balanceCents, accrued: 0 }];
+    return "APR not reported, and it couldn’t be worked out from interest charges";
+  }
+  if (card.aprs.some((apr) => !validApr(apr.percentage))) return "APR missing or invalid";
+  const amounts = card.aprs.map((apr) => apr.balance);
+  if (amounts.every((amount): amount is number => typeof amount === "number" && Number.isFinite(amount) && amount >= 0)) {
+    const parts = amounts.map((amount) => Math.round(amount * 100));
+    const difference = balanceCents - parts.reduce((sum, cents) => sum + cents, 0);
+    if (Math.abs(difference) <= 1 && parts.every(safeCents)) {
+      // A one-cent rounding difference goes to the largest part.
+      parts[parts.indexOf(Math.max(...parts))] += difference;
+      const rates = card.aprs.map((apr, i) => ({ type: apr.type, apr: apr.percentage, cents: parts[i], accrued: 0 })).filter((rate) => rate.cents > 0);
+      return rates.some(isPromo) ? PROMO_HOLD : rates;
+    }
+  }
+  // Without amounts, any 0% promo rate may hold part of the balance.
+  if (card.aprs.some((apr) => isPromo({ type: apr.type, apr: apr.percentage }))) return PROMO_HOLD;
+  const purchase = card.aprs.find((apr) => apr.type === "purchase_apr") ?? (card.aprs.length === 1 ? card.aprs[0] : null);
+  if (!purchase) return "its balance can’t be matched to one of its APRs";
+  return [{ type: purchase.type, apr: purchase.percentage, cents: balanceCents, accrued: 0 }];
+}
+
+function dueDay(date: string | null): number | null {
+  const day = date && /^\d{4}-\d{2}-(\d{2})$/.exec(date)?.[1];
+  return day && Number(day) >= 1 && Number(day) <= 31 ? Number(day) : null;
+}
 
 function debtsForCalculation(connections: Connection[]): Debt[] {
   const debts: Debt[] = [];
@@ -32,53 +73,86 @@ function debtsForCalculation(connections: Connection[]): Debt[] {
       if (card.currency !== "USD") { issues.push(`${label}: a USD balance is required`); continue; }
       const balanceCents = Math.round(card.balance * 100);
       if (!safeCents(balanceCents) || balanceCents === 0) { issues.push(`${label}: balance is outside the supported range`); continue; }
-      // Do not drop invalid APR categories and quietly use a lower rate.
-      if (!card.aprs.length || card.aprs.some((apr) => !Number.isFinite(apr.percentage) || apr.percentage < 0 || apr.percentage > 1000)) {
-        issues.push(`${label}: APR missing or invalid`); continue;
-      }
+      const rates = rateBalances(card, balanceCents);
+      if (typeof rates === "string") { issues.push(`${label}: ${rates}`); continue; }
       if (card.minimumPayment === null || !Number.isFinite(card.minimumPayment) || card.minimumPayment < 0 || !safeCents(Math.round(card.minimumPayment * 100))) {
         issues.push(`${label}: minimum payment missing or invalid`); continue;
       }
-      debts.push({ connectionId: connection.id, cardId: card.id, name: card.name, mask: card.mask,
-        institution: connection.institution, apr: Math.max(...card.aprs.map((apr) => apr.percentage)),
-        balanceCents, minimumCents: Math.round(card.minimumPayment * 100) });
+      debts.push({ connectionId: connection.id, cardId: card.id, name: card.name, mask: card.mask, institution: connection.institution,
+        apr: Math.max(...rates.map((rate) => rate.apr)), minimumCents: Math.round(card.minimumPayment * 100), dueDay: dueDay(card.dueDate), rates });
     }
     if (!connection.cards.length && connection.error) issues.push(`${connection.institution}: card details unavailable`);
   }
-  if (issues.length) throw new Error(`A complete estimate needs more card information. ${issues.join("; ")}. Refresh card details and try again.`);
+  if (issues.length) throw new Error(`A complete estimate needs more card information. ${issues.join("; ")}. Refresh card details, or open each card for what’s missing.`);
   if (!debts.length) throw new Error("Connect a card with a positive USD balance to calculate a payoff plan. There is no debt to model yet.");
-  if (!safeCents(debts.reduce((sum, debt) => sum + debt.balanceCents, 0))) throw new Error("The combined balance is outside the supported calculation range.");
+  if (!safeCents(debts.reduce((sum, debt) => sum + debt.rates.reduce((total, rate) => total + rate.cents, 0), 0))) {
+    throw new Error("The combined balance is outside the supported calculation range.");
+  }
   // Stable sort: equal APRs keep institution/card order.
   return debts.sort((a, b) => b.apr - a.apr);
 }
 
-function simulate(debts: Debt[], budget: number, months: number) {
-  const balances = debts.map((debt) => debt.balanceCents);
+const daysInMonth = (key: string) => { const [year, month] = key.split("-").map(Number); return new Date(Date.UTC(year, month, 0)).getUTCDate(); };
+
+// Simulates the plan day by day, as issuers charge interest: each rate balance accrues APR ÷ 365
+// daily, compounding, from tomorrow. Payments start next month on each card's due day (the 1st
+// when unknown, the month's last day when it's shorter). Accrued interest posts, rounded to the
+// cent, when the card is paid and at each month's end. Each card's minimum goes to its
+// lowest-APR rate balance first; the rest of the budget goes to the highest-APR rate balance
+// across all cards, paid on that card's due day.
+function simulate(debts: Debt[], budget: number, months: number, now: Date) {
+  const cards = debts.map((debt) => debt.rates.map((rate) => ({ ...rate })));
+  // Every rate balance, highest APR first, for the extra payment.
+  const byApr = cards.flatMap((rates, card) => rates.map((rate) => ({ card, rate }))).sort((a, b) => b.rate.apr - a.rate.apr);
   let interestCents = 0;
   let totalPaidCents = 0;
   let initialPayments: PlanPayment[] = [];
+  const accrue = () => { for (const rates of cards) for (const rate of rates) rate.accrued += (rate.cents + rate.accrued) * rate.apr / 36500; };
+  const post = (card: number) => {
+    for (const rate of cards[card]) { const cents = Math.round(rate.accrued); rate.cents += cents; rate.accrued = 0; interestCents += cents; }
+  };
+  const owed = (card: number) => cards[card].reduce((sum, rate) => sum + rate.cents + Math.round(rate.accrued), 0);
+  const pay = (rates: Rate[], cents: number) => {
+    for (const rate of rates) { const part = Math.min(cents, rate.cents); rate.cents -= part; cents -= part; }
+  };
+
+  const startMonth = monthKey(now);
+  for (let day = now.getUTCDate() + 1; day <= daysInMonth(startMonth); day++) accrue();
   for (let month = 1; month <= months; month++) {
-    for (let i = 0; i < debts.length; i++) {
-      const interest = Math.round(balances[i] * debts[i].apr / 1200);
-      balances[i] += interest;
-      interestCents += interest;
-      if (!safeCents(balances[i]) || !safeCents(interestCents)) return null;
+    const key = addMonths(startMonth, month);
+    const days = daysInMonth(key);
+    const due = debts.map((debt) => Math.min(debt.dueDay ?? 1, days));
+    if (debts.reduce((sum, debt, card) => sum + Math.min(debt.minimumCents, owed(card)), 0) > budget) return null;
+    const target = byApr.find(({ rate }) => rate.cents + rate.accrued > 0);
+    const extraDay = target ? due[target.card] : 0;
+    const paid = debts.map(() => 0);
+    let left = budget;
+    for (let day = 1; day <= days; day++) {
+      for (let card = 0; card < debts.length; card++) {
+        if (due[card] !== day) continue;
+        post(card);
+        const minimum = Math.min(debts[card].minimumCents, owed(card), left);
+        pay([...cards[card]].sort((a, b) => a.apr - b.apr), minimum);
+        paid[card] += minimum; left -= minimum;
+      }
+      if (day === extraDay) {
+        // Keep enough for the minimums still due later this month.
+        let extra = left - debts.reduce((sum, debt, card) => due[card] > day ? sum + Math.min(debt.minimumCents, owed(card)) : sum, 0);
+        for (const { card, rate } of byApr) {
+          if (extra <= 0) break;
+          post(card);
+          const part = Math.min(extra, rate.cents);
+          rate.cents -= part; paid[card] += part; left -= part; extra -= part;
+        }
+      }
+      accrue();
     }
-    const payments = balances.map((balance, i) => Math.min(balance, debts[i].minimumCents));
-    const minimumTotal = payments.reduce((sum, payment) => sum + payment, 0);
-    if (minimumTotal > budget) return null;
-    let extra = budget - minimumTotal;
-    for (let i = 0; i < debts.length; i++) {
-      balances[i] -= payments[i];
-      const allocation = Math.min(extra, balances[i]);
-      balances[i] -= allocation;
-      payments[i] += allocation;
-      extra -= allocation;
-    }
-    totalPaidCents += payments.reduce((sum, payment) => sum + payment, 0);
-    if (!safeCents(totalPaidCents)) return null;
-    if (month === 1) initialPayments = debts.map(({ balanceCents: _balance, minimumCents: _minimum, ...debt }, i) => ({ ...debt, paymentCents: payments[i] }));
-    if (balances.every((balance) => balance === 0)) return { interestCents, totalPaidCents, initialPayments, payoffMonths: month };
+    for (let card = 0; card < debts.length; card++) post(card);
+    totalPaidCents += budget - left;
+    if (!safeCents(interestCents) || !safeCents(totalPaidCents) || cards.some((rates) => rates.some((rate) => !safeCents(rate.cents)))) return null;
+    if (month === 1) initialPayments = debts.map(({ minimumCents: _minimum, dueDay: _due, rates, ...debt }, card) => ({
+      ...debt, rates: rates.map(({ type, apr, cents }) => ({ type, apr, balanceCents: cents })), paymentCents: paid[card] }));
+    if (cards.every((rates) => rates.every((rate) => rate.cents === 0))) return { interestCents, totalPaidCents, initialPayments, payoffMonths: month };
   }
   return null;
 }
@@ -87,18 +161,18 @@ export function calculatePlan(connections: Connection[], duration: number, now =
   if (!Number.isInteger(duration) || duration < 1 || duration > 1200) throw new Error("Choose a payoff timeframe from 1 month to 100 years.");
   const debts = debtsForCalculation(connections);
   let low = 0;
-  // Paying every balance plus one month's interest is a guaranteed feasible upper bound.
-  let high = debts.reduce((sum, debt) => sum + debt.balanceCents + Math.round(debt.balanceCents * debt.apr / 1200), 0);
+  // Paying every balance plus up to 62 days of daily interest is a guaranteed feasible upper bound.
+  let high = debts.reduce((sum, debt) => sum + debt.rates.reduce((total, rate) => total + Math.ceil(rate.cents * Math.pow(1 + rate.apr / 36500, 62)), 0), 0);
   if (!safeCents(high)) throw new Error("The required payment is outside the supported calculation range.");
   while (low < high) {
     const middle = low + Math.floor((high - low) / 2);
-    if (simulate(debts, middle, duration)) high = middle;
+    if (simulate(debts, middle, duration, now)) high = middle;
     else low = middle + 1;
   }
-  const result = simulate(debts, low, duration);
+  const result = simulate(debts, low, duration, now);
   if (!result) throw new Error("Could not calculate a payoff plan within the supported range.");
   const startMonth = monthKey(now);
-  return { version: 2, years: Math.floor(duration / 12), months: duration % 12, startMonth, targetMonth: addMonths(startMonth, duration),
+  return { version: 3, years: Math.floor(duration / 12), months: duration % 12, startMonth, targetMonth: addMonths(startMonth, duration),
     estimatedPayoffMonth: addMonths(startMonth, result.payoffMonths), monthlyBudgetCents: low,
     interestCents: result.interestCents, totalPaidCents: result.totalPaidCents,
     method: "avalanche", initialPayments: result.initialPayments };

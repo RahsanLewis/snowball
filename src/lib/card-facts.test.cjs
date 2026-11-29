@@ -27,3 +27,8 @@ test("a bank is missing only the access it offers but hasn't allowed", () => {
   assert.deepEqual(missingAccess({ access: all, offered: all }), []);
   assert.deepEqual(missingAccess({ access: [], offered: [] }), [], "nothing known yet means nothing to ask for");
 });
+
+test("a card with nothing owed doesn't need its statement", () => {
+  for (const balance of [0, -12.5, null]) assert.equal(needsStatement({ ...card([{ type: "purchase_apr", percentage: 0 }]), balance }), false);
+  assert.equal(needsStatement({ ...card([]), balance: 0 }), false);
+});
