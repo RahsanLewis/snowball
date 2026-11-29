@@ -1,11 +1,11 @@
 # Snowball
 
-Snowball is a local web app prototype for people who want a clearer picture of their credit-card debt. It connects test accounts through Plaid Sandbox and brings balances, APRs, minimum payments, and due dates into one dashboard. The current prototype supports US credit cards and uses test data only.
+Snowball is a local web app prototype for people who want a clearer picture of their credit-card debt. It connects real credit-card accounts through Plaid Production and brings balances, APRs, minimum payments, and due dates into one dashboard. The current prototype supports US credit cards.
 
 ## Features
 
 - Sign up or sign in with email and password (with email confirmation and password reset) or Google, through Supabase Auth. Cards and plans belong to the signed-in account.
-- Connect credit-card test accounts through Plaid Link and the Liabilities API.
+- Connect credit cards through Plaid Link and the Liabilities API, including banks that sign you in on their own website (OAuth).
 - See what matters at a glance on the overview: total USD owed, your payoff plan's monthly payment, and the next payment due.
 - Browse cards by institution on the **Cards** page, and open a card for its balance, credit limit, APRs, minimum payment, due date, and last-fetched time.
 - Refresh available details and disconnect institutions (with confirmation) with all their linked cards.
@@ -27,20 +27,20 @@ Snowball is a local web app prototype for people who want a clearer picture of t
 
 - Node.js
 - Next.js App Router and API route handlers
-- Plaid SDK using Sandbox
+- Plaid SDK using Production
 - Supabase Auth through `@supabase/ssr` (server-side only), with `src/proxy.ts` refreshing sessions and guarding private pages
 - Supabase Postgres (Drizzle) for each user's account data: connections, cards, and the payoff plan
 - AES-256-GCM encryption for stored Plaid access tokens
 - PGlite (in-memory Postgres) for SQL-backed tests
 
-Access tokens are stored encrypted in Postgres, decrypted only for Plaid calls, and excluded from browser responses. Every API route requires a signed-in user (401 otherwise), and the server verifies the Supabase token's signature rather than trusting the cookie. Sign-in errors never reveal whether an account exists, and post-sign-in redirects only go to paths inside the app. Errors exclude raw Plaid and Supabase responses and credentials. Mutations require the configured origin, and overlapping mutations for the same user are rejected through a per-user database lock that expires after 90 seconds. Local servers bind to loopback.
+Access tokens are stored encrypted in Postgres, decrypted only for Plaid calls, and excluded from browser responses. Every API route requires a signed-in user (401 otherwise), and the server verifies the Supabase token's signature rather than trusting the cookie. Sign-in errors never reveal whether an account exists, and post-sign-in redirects only go to paths inside the app. Errors exclude raw Plaid and Supabase responses and credentials. Mutations require the configured origin, and overlapping mutations for the same user are rejected through a per-user database lock that expires after 90 seconds. Local servers bind to loopback, and the development server uses HTTPS.
 
 ## Getting Started
 
 ### Prerequisites
 
 - Node.js 24 and npm
-- A Plaid account with a client ID and Sandbox secret
+- A Plaid account approved for Production with the Liabilities product, and its client ID and Production secret
 - A Supabase project for sign-in (see [Supabase setup](#supabase-setup))
 
 ### Installation
@@ -74,11 +74,13 @@ Privately fill in your Plaid credentials in `.env.local`:
 
 ```env
 PLAID_CLIENT_ID=your_plaid_client_id
-PLAID_SECRET=your_plaid_sandbox_secret
-APP_ORIGIN=http://127.0.0.1:3000
+PLAID_SECRET=your_plaid_production_secret
+APP_ORIGIN=https://127.0.0.1:3000
 ```
 
-The local environment file is covered by `.gitignore`. Never expose credentials through `NEXT_PUBLIC_` variables (the Supabase URL and publishable key are the only public values) or commit secrets. The server always uses Plaid Sandbox and accepts only Sandbox public tokens.
+The local environment file is covered by `.gitignore`. Never expose credentials through `NEXT_PUBLIC_` variables (the Supabase URL and publishable key are the only public values) or commit secrets. The server always uses Plaid Production and accepts only Production public tokens. Production calls reach your real banks and may be billed to your Plaid account.
+
+In the Plaid Dashboard, under **Developers → API → Allowed redirect URIs**, add `https://127.0.0.1:3000/oauth` (your `APP_ORIGIN` followed by `/oauth`). Banks that use OAuth, such as Chase, Capital One, and Citi, return there to finish connecting.
 
 **4. Start the development server**
 
@@ -86,7 +88,7 @@ The local environment file is covered by `.gitignore`. Never expose credentials 
 npm run dev
 ```
 
-Open **http://127.0.0.1:3000**. `APP_ORIGIN` must match the browser origin exactly, including the hostname and port. If you use a different port, update the setting to match.
+Open **https://127.0.0.1:3000**. `npm run dev` uses `next dev --experimental-https`: the first run creates a local certificate in `certificates/` (ignored by Git) with mkcert and asks for your computer password to trust it. `APP_ORIGIN` must match the browser origin exactly, including `https`, the hostname, and the port. If you use a different port, update the setting and the Plaid redirect URI to match. `npm start` serves plain HTTP, so OAuth banks can't finish connecting there.
 
 ### Supabase setup
 
@@ -100,8 +102,8 @@ Snowball requires a Supabase project for sign-in and for storing each user's con
    node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"
    ```
 
-4. Apply the migrations in `drizzle/`: `npx drizzle-kit migrate`. This changes the database.
-5. In the Supabase dashboard, under **Authentication → URL Configuration**, set the Site URL to `http://127.0.0.1:3000` (your `APP_ORIGIN`) and add `http://127.0.0.1:3000/**` as a redirect URL. (Sign-in links include a return path, so an exact callback URL is not enough.)
+4. Apply the migrations in `drizzle/`: `npx drizzle-kit migrate`. This changes the database. `0001_remove_sandbox_data` permanently deletes every saved connection and payoff plan, because everything saved before the switch to Production came from Plaid Sandbox; those Sandbox Items are not revoked at Plaid.
+5. In the Supabase dashboard, under **Authentication → URL Configuration**, set the Site URL to `https://127.0.0.1:3000` (your `APP_ORIGIN`) and add `https://127.0.0.1:3000/**` as a redirect URL. (Sign-in links include a return path, so an exact callback URL is not enough.)
 6. Optional, and only possible after setting up custom SMTP: under **Authentication → Email Templates**, change the link in **Confirm signup** to `{{ .SiteURL }}/auth/confirm?token_hash={{ .TokenHash }}&type=email` and in **Reset password** to `{{ .SiteURL }}/auth/confirm?token_hash={{ .TokenHash }}&type=recovery&next=/reset-password`. These links work in any browser. With the default templates, confirmation and reset links go through `/auth/callback` and must be opened in the same browser where you signed up or requested the reset; otherwise sign-in shows that the link has expired.
 7. For Google sign-in, create an OAuth client in Google Cloud with the authorized redirect URI `https://<project-ref>.supabase.co/auth/v1/callback`, then enter its client ID and secret under **Authentication → Providers → Google**.
 
@@ -112,7 +114,7 @@ The tables (`plaid_items`, `payoff_plans`, `account_locks`) have row-level secur
 ## Usage
 
 1. Open the app and select **Create account** (email and password, then confirm through the emailed link) or **Continue with Google**. Signed-out visitors to private pages are sent to **Sign in** and returned afterwards. Use the header to move between **Overview**, **Cards**, **Plan**, **About** (the **?** icon), and **Account**, where you can change your password or sign out.
-2. Select **Connect credit card** on the overview (or **Connect card** on the Cards page), choose a Sandbox institution supporting Liabilities, and complete its test flow. Use Sandbox test accounts only, never real banking credentials.
+2. Select **Connect credit card** on the overview (or **Connect card** on the Cards page), choose your bank, and sign in through Plaid. For OAuth banks, Plaid sends you to the bank's website and back to `/oauth`, where Link reopens to finish; the link token is kept in this tab's session storage only for that round trip. Snowball never sees your bank password.
 3. The overview shows the total owed, your payoff plan, and the next payment due. Open **Cards** and select a card to review its balance, APR categories, minimum payment, and due date.
 4. Select **Refresh** on the Cards page to fetch the data currently available from Plaid.
 5. To remove an institution's Plaid Item and all its cards from your account, open one of its cards and select **Disconnect**, then confirm. An institution that returned no cards shows **Disconnect** on the Cards page instead. Connections stay saved across server restarts until you disconnect them.
@@ -137,33 +139,17 @@ Preview and save both calculate on the server. A changed calculation requires a 
 
 Each user has one saved payoff plan, stored in Postgres; it remains available across reloads, sign-ins, and server restarts. No plan data is written to browser local storage. Calculating or saving a plan does not call Plaid.
 
-### Testing with Plaid Sandbox
-
-Use a custom Sandbox test user to test specific card names, balances, and multiple credit cards:
-
-1. Configure your Plaid client ID and **Sandbox** secret in `.env.local` as described in Getting Started. Restart the development server after changing credentials, then open **http://127.0.0.1:3000** (or the exact origin configured in `APP_ORIGIN`). Keep API credentials private; they are not the bank login used in Plaid Link.
-2. In the Plaid Dashboard, open **Build → Sandbox → Users** and create or edit a custom test user. Configure the desired credit-card accounts and liability details, then save the user. Snowball displays accounts with type `credit` and subtype `credit card`.
-3. In **Snowball**, select **Connect credit card** to start its Plaid Link flow.
-4. Choose **First Platypus Bank** or **First Gingham Credit Union**, which Plaid recommends for testing custom users without OAuth.
-5. Enter the saved custom test user's username and any non-empty test password. Do not use real bank credentials. Using the default `user_good` login instead will not select your custom user's data.
-6. Select all intended credit cards and complete Link. Back in Snowball, verify the card names, balances, and connected-card count against your custom user's configuration. Available APRs, minimum payments, and due dates should also appear; missing fields display as “Not provided.”
-7. If you edit the custom user later, disconnect the old institution in Snowball and connect again with that user. Editing a saved custom user does not update existing Plaid Items, and **Refresh details** does not recreate the Item with the new configuration. Disconnecting first also avoids duplicate cards and double-counted balances.
-
-**If custom cards become a generic card after Link:** OAuth institutions such as Chase can replace custom Sandbox data with defaults after the Link flow, even when the expected cards appeared during account selection. This occurred during Snowball testing with Chase; reconnecting through First Platypus Bank resolved it. Use one of the non-OAuth institutions above for this test instead.
-
-See Plaid's [custom Sandbox user documentation](https://plaid.com/docs/sandbox/user-custom/) for configuration instructions and OAuth limitations. The limitations below still apply.
-
 ### Prototype limitations
 
-This is a local Sandbox prototype. Connections and payoff plans are stored in Postgres and survive restarts. Account actions (connect, refresh, disconnect, save plan) for one user run one at a time; the lock expires after 90 seconds, so an action that runs longer could overlap another.
+This is a local prototype that uses real bank data through Plaid Production. Connections and payoff plans are stored in Postgres and survive restarts. Account actions (connect, refresh, disconnect, save plan) for one user run one at a time; the lock expires after 90 seconds, so an action that runs longer could overlap another.
 
-If `TOKEN_ENCRYPTION_KEY` changes or is lost, stored tokens can't be decrypted. Refresh then marks those connections with an error, and **Disconnect** removes them from Snowball with a warning that they couldn't be revoked at Plaid; remove leftover Sandbox Items through Plaid tooling. If saving a newly linked connection fails, Snowball revokes it at Plaid and asks you to try again.
+If `TOKEN_ENCRYPTION_KEY` changes or is lost, stored tokens can't be decrypted. Refresh then marks those connections with an error, and **Disconnect** removes them from Snowball with a warning that they couldn't be revoked at Plaid; remove leftover Items through the Plaid Dashboard or API. If saving a newly linked connection fails, Snowball revokes it at Plaid and asks you to try again.
 
 Debt fields depend on the institution. Missing values display as “Not provided”; zero is preserved. The overview sums only returned USD balances and shows how many cards are included. After a refresh error, it can include previously fetched data. Refreshing does not guarantee live institution data; the timestamp records when this app fetched details.
 
-Reconnecting the same institution can create duplicate Items/cards and double-count balances. Disconnect the earlier connection first. OAuth redirect/resume flows, automatic updates/webhooks, production access, account deletion, issuer-specific minimum-payment formulas, and payment scheduling are future work.
+Reconnecting the same institution can create duplicate Items/cards and double-count balances. Disconnect the earlier connection first. Returning from an OAuth bank in a different tab or browser can't resume Link; connect again from the overview. Automatic updates/webhooks, account deletion, issuer-specific minimum-payment formulas, and payment scheduling are future work.
 
-See the [Plaid Quickstart](https://plaid.com/docs/quickstart/), [Liabilities documentation](https://plaid.com/docs/liabilities/), and [Sandbox documentation](https://plaid.com/docs/sandbox/) for integration and test-flow details.
+See the [Plaid Quickstart](https://plaid.com/docs/quickstart/), [Liabilities documentation](https://plaid.com/docs/liabilities/), and [OAuth guide](https://plaid.com/docs/link/oauth/) for integration details.
 
 ## Project Structure
 
@@ -176,7 +162,7 @@ snowball/
 │   │   │   ├── connections/route.ts      # Read, refresh, and disconnect
 │   │   │   └── plaid/
 │   │   │       ├── exchange/route.ts     # Exchange tokens and fetch details
-│   │   │       └── link-token/route.ts   # Create a Liabilities Link token
+│   │   │       └── link-token/route.ts   # Create a Liabilities Link token with the OAuth redirect URI
 │   │   ├── (auth)/
 │   │   │   ├── actions.ts               # Server Actions: sign in/up, Google, reset, sign out
 │   │   │   ├── sign-in/page.tsx
@@ -186,11 +172,12 @@ snowball/
 │   │   ├── auth/
 │   │   │   ├── callback/route.ts        # Finishes Google sign-in
 │   │   │   └── confirm/route.ts         # Email confirmation and reset links
-│   │   ├── about/page.tsx               # Assumptions, data, sandbox, and account notes
+│   │   ├── about/page.tsx               # Assumptions, data, bank connections, and account notes
 │   │   ├── account/page.tsx             # Email, sign-in method, change password, sign out
 │   │   ├── cards/
 │   │   │   ├── page.tsx                 # Cards grouped by institution
 │   │   │   └── [id]/page.tsx            # One card's details and disconnect
+│   │   ├── oauth/page.tsx               # Return page for OAuth banks; Link resumes here
 │   │   ├── plan/page.tsx                # Payoff plan calculator
 │   │   ├── globals.css                  # Design tokens, light/dark themes, components
 │   │   ├── layout.tsx                   # Header, status line, shared connection state
@@ -202,10 +189,11 @@ snowball/
 │   │   ├── app-header.tsx               # Navigation and account link
 │   │   ├── auth-form.tsx                # Shared sign-in form and Google button
 │   │   ├── cards.tsx                    # Card list and card detail
-│   │   ├── connections-provider.tsx     # Shared connections, Plaid Link, status messages
+│   │   ├── connections-provider.tsx     # Shared connections, Plaid Link (and OAuth resume), status messages
 │   │   ├── dashboard.tsx                # Overview: total, plan summary, next payment
 │   │   ├── info-tip.tsx                 # (i) info pop-ups
 │   │   ├── landing.tsx                  # Signed-out home
+│   │   ├── oauth-return.tsx             # OAuth return status, or an expired-connection message
 │   │   └── payoff-plan.tsx              # Timeframe calculator, saved estimate, plan summary
 │   ├── proxy.ts                         # Session refresh and private-page redirects
 │   └── lib/
@@ -217,20 +205,20 @@ snowball/
 │       ├── format.test.cjs              # Formatting tests
 │       ├── http.ts                      # Origin checks and safe responses
 │       ├── http.test.cjs                # Origin validation tests
-│       ├── plaid.ts                     # Sandbox client and field mapping
+│       ├── plaid.ts                     # Production client and field mapping
 │       ├── payoff-plan.ts               # Validation, allocation, and payoff simulation
 │       ├── payoff-plan.test.cjs         # Calculator and ranking tests
 │       ├── payoff-plan-api.test.cjs     # API, sign-in requirement, and user isolation tests
 │       ├── connections-api.test.cjs     # Connect, refresh, disconnect, and failure-handling tests
 │       ├── store.ts                     # Account data in Postgres: connections, payoff plan, account lock
-│       ├── store.test.cjs               # Account lock and encryption-at-rest tests
-│       ├── test-db.cjs                  # Test helper: PGlite with the real migration
+│       ├── store.test.cjs               # Account lock, encryption-at-rest, and migration tests
+│       ├── test-db.cjs                  # Test helper: PGlite with the real migrations
 │       ├── supabase/server.ts           # Server-only Supabase client
 │       ├── summary.ts                   # Total owed and next payment due
 │       ├── summary.test.cjs             # Overview summary tests
 │       └── types.ts
 ├── docs/agents/                     # Agent skill settings: issue tracker, triage labels, domain docs
-├── drizzle/                         # Generated SQL migrations and snapshots
+├── drizzle/                         # SQL migrations (0001 removes Sandbox data) and snapshots
 ├── .env.example
 ├── .gitignore
 ├── AGENTS.md
@@ -254,14 +242,14 @@ Before each commit, review this README and update it when changes affect feature
 
 ### Review and verification
 
-Automated tests cover origin validation, payoff calculations, interest rounding, minimums, Avalanche allocations, input validation and ordering, signed-in-only, user-isolated plan and connection API behavior, connect/refresh/disconnect failure handling, the per-user account lock, sign-in redirect safety and error messages, overview totals and next-payment selection, display formatting, and access-token encryption (tampering, wrong keys, and tokens moved between users are rejected; tokens are encrypted at rest). There are no automated React component tests; check UI behavior in a browser walkthrough. API tests fake Plaid and Supabase sign-in, and run Snowball's real migration and queries against PGlite (in-memory Postgres); they don't contact Plaid, Supabase, or your database. Developer review remains required.
+Automated tests cover origin validation, payoff calculations, interest rounding, minimums, Avalanche allocations, input validation and ordering, signed-in-only, user-isolated plan and connection API behavior, connect/refresh/disconnect failure handling, the per-user account lock, Production-only public tokens, the OAuth redirect URI, the Sandbox cleanup migration, sign-in redirect safety and error messages, overview totals and next-payment selection, display formatting, and access-token encryption (tampering, wrong keys, and tokens moved between users are rejected; tokens are encrypted at rest). There are no automated React component tests; check UI behavior, HTTPS, and the OAuth return in a browser walkthrough. API tests fake Plaid and Supabase sign-in, and run Snowball's real migration and queries against PGlite (in-memory Postgres); they don't contact Plaid, Supabase, or your database. Developer review remains required.
 
 Available checks, subject to the approval workflow:
 
 - `node --conditions=react-server --experimental-transform-types --test src/lib/*.test.cjs` — local unit and API tests; transforms TypeScript in memory.
 - `npm run typecheck` — TypeScript validation without incremental cache output.
 - `npm run build` — production compilation; writes `.next/` and may update generated Next.js typings.
-- `npm run dev` — local browser walkthrough; writes development output to `.next/` and calls Supabase when signing in and Plaid Sandbox when connecting, refreshing, or disconnecting.
+- `npm run dev` — local browser walkthrough over HTTPS; writes development output to `.next/` and certificates to `certificates/` (first run asks to trust a local certificate authority), and calls Supabase when signing in and Plaid Production (your real banks) when connecting, refreshing, or disconnecting.
 - `npx drizzle-kit generate` — writes a new migration to `drizzle/` after schema changes; needs no database.
 - `npx drizzle-kit migrate` — applies migrations to the database in `MIGRATION_DATABASE_URL` (or `DATABASE_URL`).
 
