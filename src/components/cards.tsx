@@ -92,9 +92,14 @@ export function CardDetail() {
       <div><dt>Payment due</dt><dd>{dueDate(card.dueDate)}</dd></div>
       <div><dt>Credit limit</dt><dd>{money(card.creditLimit, card.currency)}</dd></div>
       <div><dt>APR</dt><dd>{card.aprs.length ? <span className="apr-list">{card.aprs.map((apr, index) =>
-        <span key={`${apr.type}-${index}`}>{apr.percentage.toLocaleString("en-US")}%<small>{apr.type.replaceAll("_", " ")}</small></span>)}</span> : "Not provided"}</dd></div>
+        <span key={`${apr.type}-${index}`}>{apr.percentage.toLocaleString("en-US")}%<small>{apr.type.replaceAll("_", " ")}{typeof apr.balance === "number" ? ` · on ${money(apr.balance, card.currency)}` : ""}</small></span>)}</span>
+        : card.derivedApr ? <span className="apr-list"><span>{card.derivedApr.percentage.toLocaleString("en-US")}%<small>worked out from interest charges</small></span></span>
+        : "Not provided"}</dd></div>
       <div><dt>Last fetched</dt><dd>{connection.fetchedAt ? new Date(connection.fetchedAt).toLocaleString() : "Not yet"}</dd></div>
     </dl>
+    {card.aprs.length > 0 && card.derivedApr?.matchesPlaid === false && <p className="notice">
+      The interest {connection.institution} charged recently works out to {card.derivedApr.percentage.toLocaleString("en-US")}% APR, which doesn’t match the APR it reports. Plans use the reported APR.
+    </p>}
     <Statements connection={connection} card={card} />
     <button className="danger-text" disabled={disabled} onClick={() => dialog.current?.showModal()}>Disconnect {connection.institution}</button>
     <dialog ref={dialog} aria-labelledby="disconnect-title">
