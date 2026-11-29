@@ -36,6 +36,18 @@ _Avoid_: Bill, invoice
 A temporary APR, often 0%, that applies until an end month and then changes to another APR.
 _Avoid_: Intro APR, special APR (except when discussing Plaid)
 
+**Rate balance**:
+The part of a card's balance charged one particular APR, such as purchases or cash advances.
+_Avoid_: Bucket, segment, balance subject to APR (except when discussing Plaid)
+
+**Billing cycle**:
+The period between two statements of a card. Interest for the cycle is charged at its end.
+_Avoid_: Statement period, month (when the dates differ)
+
+**Derived APR**:
+An APR Snowball worked out from the interest a card was actually charged over recent billing cycles, rather than one the institution reported.
+_Avoid_: Estimated APR, calculated APR, effective rate
+
 **Session**:
 A person's signed-in state with Snowball, from sign-in until sign-out or expiry.
 _Avoid_: Using it for saved account data

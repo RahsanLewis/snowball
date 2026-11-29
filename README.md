@@ -126,13 +126,16 @@ The tables (`plaid_items`, `payoff_plans`, `account_locks`) have row-level secur
 
 Connect your cards, open **Plan**, and select **Set up plan**. Use the year arrows or year dropdown, then choose a month from the grid (for example, November 2027). The selected date and number of months away appear beneath it. Unavailable months are disabled. Tab into the month grid and use arrow keys to select a month; Space or Enter selects the focused month. Then select **Calculate payment**. Review the estimated monthly payment, interest, total paid, target month, and first-month payment allocation. Use **Change month** to explore a different payment, or **Save plan** to keep the reviewed estimate. There is no manual budget entry or method selector: plans always use **Avalanche**.
 
-The calculator models each month in cents: add interest, cover every card's minimum, then allocate remaining money to the highest-APR debt. Money freed by paying off a card goes to the next card. The server searches for the lowest constant monthly payment that clears all modeled balances within the timeframe while covering minimums. The final payment may be smaller. Minimum payments can cause payoff earlier than the requested target. Equal APRs preserve institution/card order.
+The calculator splits each card's balance into rate balances and simulates the plan day by day in cents, as card issuers charge interest. Each rate balance accrues APR ÷ 365 daily, compounding, from the day after the calculation. Each month, each card is paid on its due day: its minimum goes to its lowest-APR rate balance first, and the rest of the budget goes to the highest-APR rate balance across all cards, paid on that card's due day. Money freed by paying off a balance goes to the next one. The server searches for the lowest constant monthly payment that clears all modeled balances within the timeframe while covering minimums. The final payment may be smaller. Minimum payments can cause payoff earlier than the requested target. Equal APRs preserve institution/card order.
 
 **Calculation assumptions:**
 
-- Each card's highest reported APR is applied to its entire balance, including when that rate relates to a different balance category. APRs remain unchanged. Monthly interest uses APR divided by 12, rounded to cents; actual issuers may calculate daily interest differently.
+- Plaid's per-APR amounts split a card's balance when they add up to its current balance (within a cent). Otherwise the whole balance is charged the purchase APR, or the card's only APR; a card with several APRs and no purchase APR holds the estimate. APRs remain unchanged.
+- A card with a balance and a 0% purchase or special APR holds the estimate: Plaid doesn't report when a promo ends, and Snowball doesn't guess. The Plan page names the card; its statement is needed (reading statements isn't built yet).
+- Accrued interest posts, rounded to the cent, when a card is paid and at each month's end. Issuers post interest at the end of each billing cycle, so a card's interest can land in a different month than the estimate shows, by a few cents at most.
+- For banks with transaction access, each Refresh (and linking) reads about 100 days of transactions and works out a **derived APR** from the last two billing cycles' interest charges (Plaid's `BANK_FEES_INTEREST_CHARGE` category, or a name containing "interest charge"). It rebuilds each day's balance backward from the current balance and solves for the daily-compounded APR that produces the interest charged; the two cycles must agree within 0.25 points. Only the result is saved, never the transactions. A card with no reported APR uses its derived APR; otherwise the derived APR is a cross-check, and the card page flags a mismatch over 0.25 points while plans keep the reported APR. With neither, the estimate is held. If reading transactions fails, the earlier derived APR is kept. A derived APR can't separate purchase and cash rates on the same card.
 - Reported minimums remain constant until capped by the remaining balance plus interest. The app does not yet model issuer minimum-payment formulas.
-- The first payment occurs one month after the calculation month, with subsequent monthly payments. There are no new purchases, fees, or missed payments. Payment due dates are not used to schedule payments.
+- The first payment is in the month after the calculation month, on each card's due day from Plaid (the 1st when unknown; the month's last day when the month is shorter). Interest also accrues for the rest of the calculation month. There are no new purchases, fees, or missed payments.
 - Positive debts must have USD balances, usable APRs, and reported minimum payments. Missing or invalid inputs prevent a complete estimate instead of silently omitting debts. Known zero or credit balances require no payment. Failed refreshes can leave cached data; the Plan page identifies this limitation.
 - The payoff-month picker accepts next month through 100 years ahead. Current and past months, malformed dates, and dates beyond that range are rejected on both client and server. The server converts the selected month into the number of monthly payments using the UTC calculation month. Monetary calculations are bounded to $10 billion and APRs to 0–1,000%; unsupported values produce an error.
 
@@ -150,7 +153,7 @@ If `TOKEN_ENCRYPTION_KEY` changes or is lost, stored tokens can't be decrypted. 
 
 Debt fields depend on the institution. Missing values display as “Not provided”; zero is preserved. The overview sums only returned USD balances and shows how many cards are included. After a refresh error, it can include previously fetched data. Refreshing does not guarantee live institution data; the timestamp records when this app fetched details.
 
-Reconnecting the same institution can create duplicate Items/cards and double-count balances. Disconnect the earlier connection first. Returning from an OAuth bank in a different tab or browser can't resume Link; connect again from the overview. Snowball lists and opens statements but doesn't read them yet, and the plan doesn't use transactions yet; daily interest, per-rate balances, and reading statements are planned next. Automatic updates/webhooks, account deletion, issuer-specific minimum-payment formulas, and payment scheduling are future work.
+Reconnecting the same institution can create duplicate Items/cards and double-count balances. Disconnect the earlier connection first. Returning from an OAuth bank in a different tab or browser can't resume Link; connect again from the overview. Snowball lists and opens statements but doesn't read them yet, so a card at a 0% promo rate holds the estimate until reading statements is built. Automatic updates/webhooks, account deletion, issuer-specific minimum-payment formulas, and payment scheduling are future work.
 
 See the [Plaid Quickstart](https://plaid.com/docs/quickstart/), [Liabilities documentation](https://plaid.com/docs/liabilities/), and [OAuth guide](https://plaid.com/docs/link/oauth/) for integration details.
 
@@ -161,7 +164,7 @@ snowball/
 ├── src/
 │   ├── app/
 │   │   ├── api/
-│   │   │   ├── payoff-plan/route.ts     # Read and save session payoff plan
+│   │   │   ├── payoff-plan/route.ts     # Preview, save, and read the saved payoff plan
 │   │   │   ├── connections/route.ts      # Read, refresh, and disconnect
 │   │   │   ├── connections/access/route.ts # Save a connection's access after a consent step
 │   │   │   ├── statements/route.ts       # List one card's statements
@@ -207,16 +210,18 @@ snowball/
 │       ├── auth.test.cjs                # Auth helper tests
 │       ├── card-facts.ts                # When a card needs its statement; a bank's missing access
 │       ├── card-facts.test.cjs          # Needs-statement and missing-access rule tests
+│       ├── derived-apr.ts               # Derived APRs from recent interest charges
+│       ├── derived-apr.test.cjs         # Worked derivation and cross-check tests
 │       ├── crypto.ts                    # Access-token encryption (AES-256-GCM)
 │       ├── crypto.test.cjs              # Encryption tests
 │       ├── format.ts                    # Money and date display formatting
 │       ├── format.test.cjs              # Formatting tests
 │       ├── http.ts                      # Origin checks and safe responses
 │       ├── http.test.cjs                # Origin validation tests
-│       ├── plaid.ts                     # Production client, field mapping, access and statements
+│       ├── plaid.ts                     # Production client, field mapping, access, statements, transactions
 │       ├── statement-access.ts          # Ownership and access check for statement routes
 │       ├── statements-api.test.cjs      # Statement list and PDF route tests
-│       ├── payoff-plan.ts               # Validation, allocation, and payoff simulation
+│       ├── payoff-plan.ts               # Rate balances, holds, allocation, and daily payoff simulation
 │       ├── payoff-plan.test.cjs         # Calculator and ranking tests
 │       ├── payoff-plan-api.test.cjs     # API, sign-in requirement, and user isolation tests
 │       ├── connections-api.test.cjs     # Connect, refresh, disconnect, and failure-handling tests
@@ -252,7 +257,7 @@ Before each commit, review this README and update it when changes affect feature
 
 ### Review and verification
 
-Automated tests cover origin validation, payoff calculations, interest rounding, minimums, Avalanche allocations, input validation and ordering, signed-in-only, user-isolated plan and connection API behavior, connect/refresh/disconnect failure handling, the per-user account lock, Production-only public tokens, the OAuth redirect URI, link tokens that ask for everything at once and update-mode tokens for only what's missing, saved access, statement listing and PDF streaming (owner only, never cached), the needs-statement rule, the Sandbox cleanup migration, sign-in redirect safety and error messages, overview totals and next-payment selection, display formatting, and access-token encryption (tampering, wrong keys, and tokens moved between users are rejected; tokens are encrypted at rest). There are no automated React component tests; check UI behavior, HTTPS, and the OAuth return in a browser walkthrough. API tests fake Plaid and Supabase sign-in, and run Snowball's real migration and queries against PGlite (in-memory Postgres); they don't contact Plaid, Supabase, or your database. Developer review remains required.
+Automated tests cover origin validation, payoff calculations (hand-worked daily-interest examples, due-day timing, rate balances, the issuer payment rule, and promo and missing-APR holds), interest rounding, minimums, Avalanche allocations, derived APRs (worked cycles, mid-cycle payments, disagreeing cycles, too little history, and the cross-check), saving derived APRs only with transaction access, input validation and ordering, signed-in-only, user-isolated plan and connection API behavior, connect/refresh/disconnect failure handling, the per-user account lock, Production-only public tokens, the OAuth redirect URI, link tokens that ask for everything at once and update-mode tokens for only what's missing, saved access, statement listing and PDF streaming (owner only, never cached), the needs-statement rule, the Sandbox cleanup migration, sign-in redirect safety and error messages, overview totals and next-payment selection, display formatting, and access-token encryption (tampering, wrong keys, and tokens moved between users are rejected; tokens are encrypted at rest). There are no automated React component tests; check UI behavior, HTTPS, and the OAuth return in a browser walkthrough. API tests fake Plaid and Supabase sign-in, and run Snowball's real migration and queries against PGlite (in-memory Postgres); they don't contact Plaid, Supabase, or your database. Developer review remains required.
 
 Available checks, subject to the approval workflow:
 
