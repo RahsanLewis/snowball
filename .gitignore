@@ -6,3 +6,5 @@ coverage/
 .env*
 !.env.example
 .DS_Store
+# Local HTTPS certificates created by next dev --experimental-https
+certificates/
