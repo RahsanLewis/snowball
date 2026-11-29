@@ -1,7 +1,7 @@
 "use client";
 
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { usePlaidLink } from "react-plaid-link";
 import type { PlaidLinkOnSuccessMetadata } from "react-plaid-link";
 import type { DashboardData } from "@/lib/types";
@@ -16,13 +16,33 @@ async function api<T>(path: string, method = "GET", body?: unknown): Promise<T> 
   return data as T;
 }
 
-function LinkFlow({ token, onSuccess, onExit }: {
+// OAuth banks send the browser away and back to /oauth, where Link must reopen with the same token.
+// The token lives in this tab's sessionStorage only for that round trip; it can't read data by itself.
+const LINK_TOKEN_KEY = "snowball.linkToken";
+export const OAUTH_PATH = "/oauth";
+function storage(): Storage | null {
+  try { return window.sessionStorage; } catch { return null; }
+}
+export function savedLinkToken(): string | null {
+  try { return storage()?.getItem(LINK_TOKEN_KEY) ?? null; } catch { return null; }
+}
+function saveLinkToken(token: string | null) {
+  try {
+    if (token) storage()?.setItem(LINK_TOKEN_KEY, token);
+    else storage()?.removeItem(LINK_TOKEN_KEY);
+  } catch { /* without storage, OAuth banks can't resume; other banks still work */ }
+}
+
+type LinkSession = { token: string; receivedRedirectUri?: string };
+
+function LinkFlow({ token, receivedRedirectUri, onSuccess, onExit }: {
   token: string;
+  receivedRedirectUri?: string;
   onSuccess: (token: string | null, metadata: PlaidLinkOnSuccessMetadata) => void;
   onExit: (message: string) => void;
 }) {
   const { open, ready, error } = usePlaidLink({
-    token, onSuccess,
+    token, receivedRedirectUri, onSuccess,
     onExit: (error) => onExit(error ? "The connection wasn’t completed. Please try again." : "Connection canceled."),
   });
   useEffect(() => { if (ready) open(); }, [ready, open]);
@@ -64,10 +84,24 @@ export function ConnectionsProvider({ enabled, children }: { enabled: boolean; c
   const [busy, setBusy] = useState<string | null>(null);
   const [message, setMessage] = useState<Message | null>(null);
   const [error, setError] = useState("");
-  const [linkToken, setLinkToken] = useState<string | null>(null);
+  const [link, setLink] = useState<LinkSession | null>(null);
   const pathname = usePathname();
+  const router = useRouter();
   const path = useRef(pathname);
   useEffect(() => { path.current = pathname; }, [pathname]);
+
+  // Ending Link forgets the saved token; after an OAuth return, the person goes back to the overview.
+  const endLink = useCallback(() => {
+    saveLinkToken(null); setLink(null);
+    if (path.current === OAUTH_PATH) { path.current = "/"; router.replace("/"); }
+  }, [router]);
+
+  // Returning from an OAuth bank: resume Link with the saved token and the full return URL.
+  useEffect(() => {
+    if (!enabled || pathname !== OAUTH_PATH) return;
+    const token = savedLinkToken();
+    if (token) { setBusy("Finishing connection"); setLink({ token, receivedRedirectUri: window.location.href }); }
+  }, [enabled, pathname]);
 
   useEffect(() => {
     setData({ connections: [] }); setError(""); setMessage(null);
@@ -81,22 +115,26 @@ export function ConnectionsProvider({ enabled, children }: { enabled: boolean; c
   }, [enabled]);
 
   const finishLink = useCallback((text: string) => {
-    setLinkToken(null); setBusy(null); setMessage({ text, path: path.current });
-  }, []);
+    endLink(); setBusy(null); setMessage({ text, path: path.current });
+  }, [endLink]);
 
   const connected = useCallback(async (publicToken: string | null, metadata: PlaidLinkOnSuccessMetadata) => {
-    if (!publicToken) { setLinkToken(null); setBusy(null); setError("Plaid did not return a connection token. Please connect again."); return; }
-    setLinkToken(null); setBusy("Saving connection");
+    endLink();
+    if (!publicToken) { setBusy(null); setError("Plaid did not return a connection token. Please connect again."); return; }
+    setBusy("Saving connection");
     try {
       setData(await api<DashboardData>("/api/plaid/exchange", "POST", { publicToken, institution: metadata.institution?.name }));
       setMessage({ text: "Institution connected.", path: path.current });
     } catch (error) { setError(error instanceof Error ? error.message : "Couldn’t save this connection. Please connect again."); }
     finally { setBusy(null); }
-  }, []);
+  }, [endLink]);
 
   async function connect() {
     setBusy("Opening Plaid"); setError(""); setMessage(null);
-    try { setLinkToken((await api<{ linkToken: string }>("/api/plaid/link-token", "POST")).linkToken); }
+    try {
+      const { linkToken } = await api<{ linkToken: string }>("/api/plaid/link-token", "POST");
+      saveLinkToken(linkToken); setLink({ token: linkToken });
+    }
     catch (error) { setError(error instanceof Error ? error.message : "Couldn’t open Plaid."); setBusy(null); }
   }
 
@@ -119,7 +157,7 @@ export function ConnectionsProvider({ enabled, children }: { enabled: boolean; c
   };
   return <ConnectionsContext.Provider value={value}>
     {children}
-    {linkToken && <LinkFlow token={linkToken} onSuccess={connected} onExit={finishLink} />}
+    {link && <LinkFlow key={link.receivedRedirectUri ?? link.token} token={link.token} receivedRedirectUri={link.receivedRedirectUri} onSuccess={connected} onExit={finishLink} />}
   </ConnectionsContext.Provider>;
 }
 

@@ -18,7 +18,7 @@ const plaid = {
 globalThis.__connectionsTestPlaid = {
   itemPublicTokenExchange: async () => ({ data: await plaid.exchange() }),
   itemRemove: async ({ access_token }) => plaid.remove(access_token),
-  linkTokenCreate: async () => ({ data: { link_token: "link-sandbox-synthetic" } }),
+  linkTokenCreate: async (options) => { plaid.linkTokenOptions = options; return { data: { link_token: "link-production-synthetic" } }; },
 };
 const hooks = registerHooks({
   resolve(specifier, context, nextResolve) {
@@ -33,13 +33,14 @@ const hooks = registerHooks({
 globalThis.__connectionsTestCards = (token) => plaid.fetchCards(token);
 const connections = require("../app/api/connections/route.ts");
 const exchange = require("../app/api/plaid/exchange/route.ts");
+const linkToken = require("../app/api/plaid/link-token/route.ts");
 hooks.deregister();
 
 const origin = "http://127.0.0.1:3000";
 const request = (url, method, body, extra = {}) => new Request(`${origin}${url}`, {
   method, headers: { origin, host: "127.0.0.1:3000", "content-type": "application/json", ...extra }, body: JSON.stringify(body),
 });
-const link = (institution = "Test Bank") => exchange.POST(request("/api/plaid/exchange", "POST", { publicToken: "public-sandbox-synthetic", institution }));
+const link = (institution = "Test Bank") => exchange.POST(request("/api/plaid/exchange", "POST", { publicToken: "public-production-synthetic", institution }));
 const list = async () => (await (await connections.GET()).json()).connections;
 const users = Array.from({ length: 8 }, (_, index) => `00000000-0000-4000-8000-00000000000${index + 1}`);
 let testDb;
@@ -162,6 +163,30 @@ test("if saving a new connection fails, it is revoked at Plaid and nothing is sa
   assert.deepEqual(await list(), []);
   user = users[0];
   assert.equal((await list())[0].id, "item-1", "the original owner's connection is untouched");
+});
+
+test("only Production connections are accepted; a Sandbox token is refused before reaching Plaid", async (t) => {
+  user = users[0];
+  let exchanged = false;
+  const original = plaid.exchange;
+  plaid.exchange = async () => { exchanged = true; return original(); };
+  t.after(() => { plaid.exchange = original; });
+  for (const publicToken of ["public-sandbox-synthetic", "public-development-synthetic", "public-production-", "not-a-token", 42]) {
+    const response = await exchange.POST(request("/api/plaid/exchange", "POST", { publicToken, institution: "Test Bank" }));
+    assert.equal(response.status, 400, `refuses ${publicToken}`);
+    assert.equal((await response.json()).error, "A valid bank connection is required.");
+  }
+  assert.equal(exchanged, false);
+  assert.equal((await list()).length, 1, "nothing was added");
+});
+
+test("Link is opened with Snowball's OAuth return page as the redirect URI", async () => {
+  user = users[0];
+  const response = await linkToken.POST(request("/api/plaid/link-token", "POST", {}));
+  assert.equal(response.status, 200);
+  assert.equal((await response.json()).linkToken, "link-production-synthetic");
+  assert.equal(plaid.linkTokenOptions.redirect_uri, `${origin}/oauth`);
+  assert.equal(plaid.linkTokenOptions.user.client_user_id, users[0]);
 });
 
 test("account actions are refused while another is in progress", async () => {

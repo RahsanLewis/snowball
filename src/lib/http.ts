@@ -35,7 +35,7 @@ export function errorMessage(error: unknown): string {
   if (code === "PRODUCT_NOT_READY") return "Your institution is still preparing card details. Try refreshing shortly.";
   if (code === "ITEM_LOGIN_REQUIRED") return "This connection needs attention. Disconnect it and connect again.";
   if (code === "INVALID_CREDENTIALS" || (error instanceof Error && error.message === "PLAID_NOT_CONFIGURED")) {
-    return "Add your Plaid client ID and Sandbox secret to .env.local, then restart the app.";
+    return "Add your Plaid client ID and Production secret to .env.local, then restart the app.";
   }
   const message = error instanceof Error ? error.message : "";
   if (message === "TOKEN_UNREADABLE") return "This connection can’t be read anymore. Disconnect it, then connect again.";
