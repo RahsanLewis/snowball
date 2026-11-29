@@ -1,7 +1,7 @@
 import { requireUser } from "@/lib/auth";
 import { assertSameOrigin, errorMessage, failure, json, readBody, RequestError } from "@/lib/http";
-import { fetchCards, plaid } from "@/lib/plaid";
-import { accessTokenFor, listConnections, markConnectionError, removeConnection, saveCards, withAccountLock } from "@/lib/store";
+import { fetchAccess, fetchCards, plaid } from "@/lib/plaid";
+import { accessTokenFor, listConnections, markConnectionError, removeConnection, saveAccess, saveCards, withAccountLock } from "@/lib/store";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -17,8 +17,13 @@ export async function POST(request: Request) {
     const user = await requireUser();
     return await withAccountLock(user.id, async () => {
       await Promise.all((await listConnections(user.id)).map(async ({ id }) => {
-        try { await saveCards(user.id, id, await fetchCards((await accessTokenFor(user.id, id))!)); }
-        catch (error) { await markConnectionError(user.id, id, errorMessage(error)); }
+        let token: string;
+        try {
+          token = (await accessTokenFor(user.id, id))!;
+          await saveCards(user.id, id, await fetchCards(token));
+        } catch (error) { await markConnectionError(user.id, id, errorMessage(error)); return; }
+        // Access only decides which consent prompts to show; keep the last known value on failure.
+        try { await saveAccess(user.id, id, await fetchAccess(token)); } catch {}
       }));
       return json({ connections: await listConnections(user.id) });
     });

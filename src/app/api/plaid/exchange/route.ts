@@ -1,7 +1,7 @@
 import { requireUser } from "@/lib/auth";
 import { assertSameOrigin, errorMessage, failure, json, readBody, RequestError } from "@/lib/http";
-import { fetchCards, plaid } from "@/lib/plaid";
-import { addConnection, listConnections, markConnectionError, saveCards, withAccountLock } from "@/lib/store";
+import { fetchAccess, fetchCards, plaid } from "@/lib/plaid";
+import { addConnection, listConnections, markConnectionError, saveAccess, saveCards, withAccountLock } from "@/lib/store";
 
 export const runtime = "nodejs";
 
@@ -26,6 +26,8 @@ export async function POST(request: Request) {
       }
       try { await saveCards(user.id, data.item_id, await fetchCards(data.access_token)); }
       catch (error) { await markConnectionError(user.id, data.item_id, errorMessage(error)); }
+      // Access only decides which consent prompts to show; a refresh records it if this fails.
+      try { await saveAccess(user.id, data.item_id, await fetchAccess(data.access_token)); } catch {}
       return json({ connections: await listConnections(user.id) });
     });
   } catch (error) { return failure(error); }

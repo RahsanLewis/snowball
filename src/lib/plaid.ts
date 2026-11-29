@@ -1,6 +1,6 @@
 import "server-only";
 import { Configuration, PlaidApi, PlaidEnvironments } from "plaid";
-import type { Card } from "./types";
+import type { Card, StatementSummary } from "./types";
 
 export function plaid() {
   const clientId = process.env.PLAID_CLIENT_ID;
@@ -10,6 +10,27 @@ export function plaid() {
     basePath: PlaidEnvironments.production,
     baseOptions: { timeout: 20000, headers: { "PLAID-CLIENT-ID": clientId, "PLAID-SECRET": secret } },
   }));
+}
+
+// What the person has allowed Snowball to read from this connection: products Plaid has
+// added plus products consented to for later use, sorted and without duplicates.
+export async function fetchAccess(accessToken: string): Promise<string[]> {
+  const { data } = await plaid().itemGet({ access_token: accessToken });
+  return [...new Set([...(data.item.products ?? []), ...(data.item.consented_products ?? [])])].sort();
+}
+
+// Statements Plaid has for one account of the connection, newest first.
+export async function listStatements(accessToken: string, accountId: string): Promise<StatementSummary[]> {
+  const { data } = await plaid().statementsList({ access_token: accessToken });
+  return (data.accounts.find((account) => account.account_id === accountId)?.statements ?? [])
+    .map((statement) => ({ id: statement.statement_id, year: statement.year, month: statement.month, datePosted: statement.date_posted ?? null }))
+    .sort((a, b) => b.year - a.year || b.month - a.month);
+}
+
+// One statement's PDF, exactly as the institution provided it. Callers stream it; it is never saved.
+export async function downloadStatement(accessToken: string, statementId: string): Promise<Buffer> {
+  const { data } = await plaid().statementsDownload({ access_token: accessToken, statement_id: statementId }, { responseType: "arraybuffer" });
+  return Buffer.from(data as unknown as ArrayBuffer);
 }
 
 // Fetches a connection's current credit cards from Plaid. Callers decide where to save them.
