@@ -1,0 +1,1 @@
+ALTER TABLE "plaid_items" ADD COLUMN "offered" text[] DEFAULT '{}'::text[] NOT NULL;

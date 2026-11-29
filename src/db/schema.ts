@@ -17,6 +17,10 @@ export const plaidItems = pgTable("plaid_items", {
   cards: jsonb("cards").$type<Card[]>().notNull().default(sql`'[]'::jsonb`),
   fetchedAt: timestamp("fetched_at", { withTimezone: true }),
   error: text("error"),
+  // Plaid products this person has allowed for the connection (card details, transactions, statements).
+  access: text("access").array().notNull().default(sql`'{}'::text[]`),
+  // Plaid products this connection's institution offers, allowed or not.
+  offered: text("offered").array().notNull().default(sql`'{}'::text[]`),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 }, (table) => [index("plaid_items_user_id_idx").on(table.userId)]).enableRLS();
 

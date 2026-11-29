@@ -1,0 +1,1 @@
+ALTER TABLE "plaid_items" ADD COLUMN "access" text[] DEFAULT '{}'::text[] NOT NULL;

@@ -23,13 +23,20 @@ export async function addConnection(userId: string, connection: { id: string; in
 export async function listConnections(userId: string): Promise<Connection[]> {
   const rows = await db().select({
     id: plaidItems.plaidItemId, institution: plaidItems.institution, cards: plaidItems.cards,
-    fetchedAt: plaidItems.fetchedAt, error: plaidItems.error,
+    fetchedAt: plaidItems.fetchedAt, error: plaidItems.error, access: plaidItems.access, offered: plaidItems.offered,
   }).from(plaidItems).where(eq(plaidItems.userId, userId)).orderBy(asc(plaidItems.createdAt), asc(plaidItems.plaidItemId));
   return rows.map((row) => ({ ...row, fetchedAt: row.fetchedAt?.toISOString() ?? null }));
 }
 
 export async function saveCards(userId: string, connectionId: string, fetched: { cards: Card[]; fetchedAt: string }) {
   await db().update(plaidItems).set({ cards: fetched.cards, fetchedAt: new Date(fetched.fetchedAt), error: null })
+    .where(and(eq(plaidItems.userId, userId), eq(plaidItems.plaidItemId, connectionId)));
+}
+
+// Records what this person has allowed Snowball to read from the connection, and what its
+// institution offers, as Plaid reports them.
+export async function saveAccess(userId: string, connectionId: string, access: { allowed: string[]; offered: string[] }) {
+  await db().update(plaidItems).set({ access: access.allowed, offered: access.offered })
     .where(and(eq(plaidItems.userId, userId), eq(plaidItems.plaidItemId, connectionId)));
 }
 
