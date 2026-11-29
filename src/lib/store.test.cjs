@@ -76,3 +76,14 @@ test("the Sandbox cleanup migration removes every saved connection and payoff pl
   assert.deepEqual(await store.listConnections(userB), []);
   assert.equal(await store.getPayoffPlan(userA), null);
 });
+
+test("a connection starts with no recorded access, and saving access replaces it for that person only", async () => {
+  await store.addConnection(userA, { id: "item-access-a", institution: "Chase", accessToken: "access-production-a" });
+  await store.addConnection(userB, { id: "item-access-b", institution: "Chase", accessToken: "access-production-b" });
+  const find = async (user, id) => (await store.listConnections(user)).find((connection) => connection.id === id);
+  assert.deepEqual((await find(userA, "item-access-a")).access, []);
+  await store.saveAccess(userA, "item-access-a", ["liabilities", "transactions"]);
+  assert.deepEqual((await find(userA, "item-access-a")).access, ["liabilities", "transactions"]);
+  await store.saveAccess(userA, "item-access-b", ["statements"]);
+  assert.deepEqual((await find(userB, "item-access-b")).access, [], "another person's connection is untouched");
+});

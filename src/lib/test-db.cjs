@@ -1,10 +1,11 @@
-// Test-only Postgres: PGlite runs in memory with Snowball's real migration applied,
+// Test-only Postgres: PGlite runs in memory with Snowball's real migrations applied,
 // so tests exercise the same SQL, constraints, and foreign keys as Supabase.
 const { readFileSync } = require("node:fs");
 const path = require("node:path");
 const { PGlite } = require("@electric-sql/pglite");
 const { drizzle } = require("drizzle-orm/pglite");
 
+const migrationTags = JSON.parse(readFileSync(path.join(__dirname, "..", "..", "drizzle", "meta", "_journal.json"), "utf8")).entries.map((entry) => entry.tag);
 const readMigration = (tag) => readFileSync(path.join(__dirname, "..", "..", "drizzle", `${tag}.sql`), "utf8");
 
 // Resolve "@/db/client" to this so app code under test talks to the test database.
@@ -18,12 +19,12 @@ async function createTestDb() {
   const apply = async (tag) => {
     for (const statement of readMigration(tag).split("--> statement-breakpoint")) await client.exec(statement);
   };
-  await apply("0000_init");
+  for (const tag of migrationTags) await apply(tag);
   const db = drizzle(client, { schema });
   globalThis.__snowballTestDb = () => db;
   return {
     client,
-    // Later migrations are applied on demand, so tests can check what each one does.
+    // Applies one migration again, so tests can check what it does to existing data.
     applyMigration: apply,
     addUser: (id) => client.query("insert into auth.users (id) values ($1)", [id]),
     async close() {

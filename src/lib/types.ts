@@ -16,7 +16,12 @@ export type Connection = {
   cards: Card[];
   fetchedAt: string | null;
   error: string | null;
+  // Plaid products allowed for this connection, such as "liabilities", "transactions", "statements".
+  access: string[];
 };
+
+// One statement Plaid has for a card's account. The PDF itself is fetched on demand.
+export type StatementSummary = { id: string; year: number; month: number; datePosted: string | null };
 
 // `notice` carries a warning that should replace the usual success message.
 export type DashboardData = { connections: Connection[]; notice?: string };
