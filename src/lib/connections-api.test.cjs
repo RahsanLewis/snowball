@@ -14,7 +14,7 @@ const plaid = {
   exchange: async () => ({ item_id: "item-1", access_token: "access-sandbox-synthetic-1" }),
   fetchCards: async () => ({ cards: [{ id: "card-1", name: "Test card", mask: "1234", balance: 500, creditLimit: 1000, currency: "USD", minimumPayment: 25, dueDate: "2026-12-15", aprs: [{ percentage: 19.9, type: "purchase_apr" }] }], fetchedAt: "2026-11-27T12:00:00.000Z" }),
   remove: async (token) => { plaid.removed.push(token); },
-  access: async () => ["liabilities", "transactions"],
+  access: async () => ({ allowed: ["liabilities", "transactions"], offered: ["liabilities", "statements", "transactions"] }),
 };
 globalThis.__connectionsTestPlaid = {
   itemPublicTokenExchange: async () => ({ data: await plaid.exchange() }),
@@ -44,6 +44,13 @@ const request = (url, method, body, extra = {}) => new Request(`${origin}${url}`
   method, headers: { origin, host: "127.0.0.1:3000", "content-type": "application/json", ...extra }, body: JSON.stringify(body),
 });
 const link = (institution = "Test Bank") => exchange.POST(request("/api/plaid/exchange", "POST", { publicToken: "public-production-synthetic", institution }));
+const updateLink = (connectionId) => linkToken.POST(request("/api/plaid/link-token", "POST", { connectionId }));
+// The statement range Link asks for: the last 3 calendar months up to today (UTC).
+const lastThreeMonths = () => {
+  const today = new Date();
+  const start = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth() - 3, today.getUTCDate()));
+  return { start_date: start.toISOString().slice(0, 10), end_date: today.toISOString().slice(0, 10) };
+};
 const list = async () => (await (await connections.GET()).json()).connections;
 const users = Array.from({ length: 8 }, (_, index) => `00000000-0000-4000-8000-00000000000${index + 1}`);
 let testDb;
@@ -71,6 +78,7 @@ test("linking a bank saves the connection and its cards to the signed-in person'
   assert.equal(body.connections[0].fetchedAt, "2026-11-27T12:00:00.000Z");
   assert.equal(body.connections[0].error, null);
   assert.deepEqual(body.connections[0].access, ["liabilities", "transactions"], "the access Plaid reports is saved");
+  assert.deepEqual(body.connections[0].offered, ["liabilities", "statements", "transactions"]);
   assert.deepEqual(await list(), body.connections, "reading back returns the saved connection");
   assert.equal(JSON.stringify(body).includes("access-sandbox"), false, "tokens never leave the server");
 });
@@ -192,58 +200,67 @@ test("Link is opened with Snowball's OAuth return page as the redirect URI", asy
   assert.equal(plaid.linkTokenOptions.redirect_uri, `${origin}/oauth`);
   assert.equal(plaid.linkTokenOptions.user.client_user_id, users[0]);
   assert.deepEqual(plaid.linkTokenOptions.products, ["liabilities"]);
+  assert.deepEqual(plaid.linkTokenOptions.required_if_supported_products, ["statements"], "statements are asked once, at link, where the bank offers them");
+  assert.deepEqual(plaid.linkTokenOptions.statements, lastThreeMonths());
   assert.deepEqual(plaid.linkTokenOptions.additional_consented_products, ["transactions"], "transactions consent is asked up front, billed only on use");
   assert.equal(plaid.linkTokenOptions.access_token, undefined);
 });
 
-const accessLink = (body) => linkToken.POST(request("/api/plaid/link-token", "POST", body));
 
-test("allowing transaction access reopens Link for that connection, asking only for consent", async () => {
+test("updating a bank reopens Link once for everything it offers but hasn't allowed", async (t) => {
   user = users[0];
-  const response = await accessLink({ connectionId: "item-1", access: "transactions" });
-  assert.equal(response.status, 200);
-  const options = plaid.linkTokenOptions;
+  const original = plaid.access;
+  t.after(() => { plaid.access = original; });
+  plaid.access = async () => ({ allowed: ["liabilities"], offered: ["liabilities", "statements", "transactions"] });
+  assert.equal((await updateLink("item-1")).status, 200);
+  let options = plaid.linkTokenOptions;
   assert.equal(options.access_token, "access-sandbox-synthetic-1", "update mode uses the connection's own token");
-  assert.deepEqual(options.additional_consented_products, ["transactions"]);
-  assert.equal(options.products, undefined, "update mode adds no billed products");
-  assert.equal(options.statements, undefined);
-  assert.equal(options.redirect_uri, `${origin}/oauth`);
-});
-
-test("getting a statement reopens Link for that connection with the last 3 months of statements", async () => {
-  user = users[0];
-  const response = await accessLink({ connectionId: "item-1", access: "statements" });
-  assert.equal(response.status, 200);
-  const options = plaid.linkTokenOptions;
-  assert.equal(options.access_token, "access-sandbox-synthetic-1");
   assert.deepEqual(options.products, ["statements"]);
-  const today = new Date();
-  const start = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth() - 3, today.getUTCDate()));
-  assert.deepEqual(options.statements, { start_date: start.toISOString().slice(0, 10), end_date: today.toISOString().slice(0, 10) });
+  assert.deepEqual(options.statements, lastThreeMonths());
+  assert.deepEqual(options.additional_consented_products, ["transactions"]);
+  assert.equal(options.redirect_uri, `${origin}/oauth`);
+
+  plaid.access = async () => ({ allowed: ["liabilities"], offered: ["liabilities", "transactions"] });
+  assert.equal((await updateLink("item-1")).status, 200);
+  options = plaid.linkTokenOptions;
+  assert.equal(options.products, undefined, "statements aren't requested from a bank that doesn't offer them");
+  assert.equal(options.statements, undefined);
+  assert.deepEqual(options.additional_consented_products, ["transactions"]);
+
+  plaid.access = async () => ({ allowed: ["liabilities", "transactions"], offered: ["liabilities", "statements", "transactions"] });
+  assert.equal((await updateLink("item-1")).status, 200);
+  options = plaid.linkTokenOptions;
+  assert.deepEqual(options.products, ["statements"]);
+  assert.equal(options.additional_consented_products, undefined, "transactions already allowed");
 });
 
-test("access can only be requested for a known kind, on the person's own connection", async (t) => {
+test("a bank with nothing left to allow, someone else's bank, or a bad request gets no Link token", async (t) => {
   let created = 0;
   const original = globalThis.__connectionsTestPlaid.linkTokenCreate;
   globalThis.__connectionsTestPlaid.linkTokenCreate = async (options) => { created++; return original(options); };
-  t.after(() => { globalThis.__connectionsTestPlaid.linkTokenCreate = original; });
-  user = users[4];
-  assert.equal((await accessLink({ connectionId: "item-1", access: "statements" })).status, 404, "someone else's connection");
+  const originalAccess = plaid.access;
+  plaid.access = async () => ({ allowed: ["liabilities", "statements", "transactions"], offered: ["liabilities", "statements", "transactions"] });
+  t.after(() => { globalThis.__connectionsTestPlaid.linkTokenCreate = original; plaid.access = originalAccess; });
   user = users[0];
-  assert.equal((await accessLink({ connectionId: "item-missing", access: "statements" })).status, 404);
-  for (const body of [{ connectionId: "item-1", access: "investments" }, { connectionId: "item-1" }, { connectionId: 7, access: "statements" }, { access: "statements" }]) {
-    assert.equal((await accessLink(body)).status, 400, JSON.stringify(body));
-  }
-  assert.equal(created, 0, "Plaid was never asked");
+  const complete = await updateLink("item-1");
+  assert.equal(complete.status, 409);
+  assert.equal((await complete.json()).error, "This bank already has all the access it offers.");
+  user = users[4];
+  assert.equal((await updateLink("item-1")).status, 404, "someone else's connection");
+  user = users[0];
+  assert.equal((await updateLink("item-missing")).status, 404);
+  assert.equal((await updateLink(7)).status, 400);
+  assert.equal(created, 0, "Plaid was never asked for a token");
 });
 
 test("refresh updates each connection's saved access", async (t) => {
   user = users[0];
   const original = plaid.access;
-  plaid.access = async () => ["liabilities", "statements", "transactions"];
+  plaid.access = async () => ({ allowed: ["liabilities", "statements", "transactions"], offered: ["liabilities", "statements", "transactions"] });
   t.after(() => { plaid.access = original; });
   const [connection] = (await (await connections.POST(request("/api/connections", "POST", {}))).json()).connections;
   assert.deepEqual(connection.access, ["liabilities", "statements", "transactions"]);
+  assert.deepEqual(connection.offered, ["liabilities", "statements", "transactions"]);
 });
 
 test("if Plaid can't report access while linking, the connection is still saved", async (t) => {
@@ -257,6 +274,7 @@ test("if Plaid can't report access while linking, the connection is still saved"
   assert.equal(response.status, 200);
   const saved = (await response.json()).connections.find((connection) => connection.id === "item-a");
   assert.deepEqual(saved.access, []);
+  assert.deepEqual(saved.offered, []);
   assert.equal(saved.cards.length, 1);
 });
 
@@ -264,7 +282,9 @@ const recordAccess = (id) => accessRoute.POST(request("/api/connections/access",
 
 test("after a consent step, the connection's new access is saved; only for the owner", async (t) => {
   const original = plaid.access;
-  plaid.access = async (token) => token === "access-sandbox-synthetic-1" ? ["liabilities", "statements", "transactions"] : [];
+  plaid.access = async (token) => token === "access-sandbox-synthetic-1"
+    ? { allowed: ["liabilities", "statements", "transactions"], offered: ["liabilities", "statements", "transactions"] }
+    : { allowed: [], offered: [] };
   t.after(() => { plaid.access = original; });
   user = users[4];
   assert.equal((await recordAccess("item-1")).status, 404, "someone else's connection");
@@ -300,7 +320,7 @@ test("signed-out requests are refused and change nothing", async () => {
   assert.equal((await connections.POST(request("/api/connections", "POST", {}))).status, 401);
   assert.equal((await connections.DELETE(request("/api/connections", "DELETE", { id: "item-1" }))).status, 401);
   assert.equal((await recordAccess("item-1")).status, 401);
-  assert.equal((await accessLink({ connectionId: "item-1", access: "statements" })).status, 401);
+  assert.equal((await updateLink("item-1")).status, 401);
   user = users[0];
   assert.equal((await list()).length, 1);
 });

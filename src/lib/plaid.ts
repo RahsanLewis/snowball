@@ -12,11 +12,14 @@ export function plaid() {
   }));
 }
 
-// What the person has allowed Snowball to read from this connection: products Plaid has
-// added plus products consented to for later use, sorted and without duplicates.
-export async function fetchAccess(accessToken: string): Promise<string[]> {
+const sortedSet = (values: string[]) => [...new Set(values)].sort();
+
+// What the person has allowed Snowball to read from this connection (products Plaid has added
+// plus products consented to for later use), and what its institution offers at all.
+export async function fetchAccess(accessToken: string): Promise<{ allowed: string[]; offered: string[] }> {
   const { data } = await plaid().itemGet({ access_token: accessToken });
-  return [...new Set([...(data.item.products ?? []), ...(data.item.consented_products ?? [])])].sort();
+  const allowed = sortedSet([...(data.item.products ?? []), ...(data.item.consented_products ?? [])]);
+  return { allowed, offered: sortedSet([...allowed, ...(data.item.available_products ?? [])]) };
 }
 
 // Statements Plaid has for one account of the connection, newest first.

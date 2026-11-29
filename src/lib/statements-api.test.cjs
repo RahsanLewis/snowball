@@ -60,7 +60,7 @@ test("statements are listed for one card once statement access is allowed", asyn
   assert.equal(before.status, 409);
   assert.equal((await before.json()).error, "Allow statement access for this bank first.");
   assert.equal(plaid.listed.length, 0, "Plaid isn't asked without access");
-  await store.saveAccess(owner, "item-chase", ["liabilities", "statements"]);
+  await store.saveAccess(owner, "item-chase", { allowed: ["liabilities", "statements"], offered: ["liabilities", "statements"] });
   const response = await listFor("item-chase", "acct-card");
   assert.equal(response.status, 200);
   assert.equal(response.headers.get("cache-control"), "no-store");

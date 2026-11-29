@@ -18,6 +18,8 @@ export type Connection = {
   error: string | null;
   // Plaid products allowed for this connection, such as "liabilities", "transactions", "statements".
   access: string[];
+  // Plaid products the institution offers for this connection, whether allowed or not.
+  offered: string[];
 };
 
 // One statement Plaid has for a card's account. The PDF itself is fetched on demand.
