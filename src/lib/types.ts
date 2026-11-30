@@ -9,13 +9,27 @@ export type Card = {
   dueDate: string | null;
   // balance: the part of the card's balance this APR applies to, when the institution reports it.
   aprs: { percentage: number; type: string; balance?: number | null }[];
+  // The card's latest statement; absent for cards fetched before statements were tracked.
+  statement?: StatementFacts | null;
   // An APR Snowball worked out from recent interest charges; absent until transactions are read.
   derivedApr?: DerivedApr | null;
 };
 
-// cycleEnds: the billing cycles it came from, newest first. matchesPlaid is null when the
-// institution reports no APR to compare with.
-export type DerivedApr = { percentage: number; cycleEnds: string[]; matchesPlaid: boolean | null };
+// The latest statement as the institution reports it (closing date, balance, due date), plus what
+// its transactions show: payments and credits posted since it closed, and whether it charged
+// interest. The last two are null without transaction access.
+export type StatementFacts = {
+  closedOn: string | null;
+  balance: number | null;
+  dueOn: string | null;
+  paidSince: number | null;
+  interestCharged: boolean | null;
+};
+
+// cycleEnds: the closing dates of the verified newest cycle and the earlier cycle that confirmed
+// it. skippedCycles: earlier cycles passed over because they disagreed or had no real start.
+// matchesPlaid is null when the institution reports no APR to compare with.
+export type DerivedApr = { percentage: number; cycleEnds: string[]; skippedCycles: number; matchesPlaid: boolean | null };
 
 export type Connection = {
   id: string;

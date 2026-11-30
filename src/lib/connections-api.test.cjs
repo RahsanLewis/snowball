@@ -205,6 +205,7 @@ test("Link is opened with Snowball's OAuth return page as the redirect URI", asy
   assert.deepEqual(plaid.linkTokenOptions.required_if_supported_products, ["statements"], "statements are asked once, at link, where the bank offers them");
   assert.deepEqual(plaid.linkTokenOptions.statements, lastThreeMonths());
   assert.deepEqual(plaid.linkTokenOptions.additional_consented_products, ["transactions"], "transactions consent is asked up front, billed only on use");
+  assert.deepEqual(plaid.linkTokenOptions.transactions, { days_requested: 730 }, "Plaid's maximum history, which can't be raised later");
   assert.equal(plaid.linkTokenOptions.access_token, undefined);
 });
 
@@ -220,6 +221,7 @@ test("updating a bank reopens Link once for everything it offers but hasn't allo
   assert.deepEqual(options.products, ["statements"]);
   assert.deepEqual(options.statements, lastThreeMonths());
   assert.deepEqual(options.additional_consented_products, ["transactions"]);
+  assert.deepEqual(options.transactions, { days_requested: 730 });
   assert.equal(options.redirect_uri, `${origin}/oauth`);
 
   plaid.access = async () => ({ allowed: ["liabilities"], offered: ["liabilities", "transactions"] });
@@ -234,6 +236,7 @@ test("updating a bank reopens Link once for everything it offers but hasn't allo
   options = plaid.linkTokenOptions;
   assert.deepEqual(options.products, ["statements"]);
   assert.equal(options.additional_consented_products, undefined, "transactions already allowed");
+  assert.equal(options.transactions, undefined, "no history setting when transactions aren't being asked for");
 });
 
 test("a bank with nothing left to allow, someone else's bank, or a bad request gets no Link token", async (t) => {
@@ -303,7 +306,8 @@ test("transactions give each card a derived APR on link and refresh, only with t
   user = users[8];
   const originals = { exchange: plaid.exchange, fetchCards: plaid.fetchCards, transactions: plaid.transactions, access: plaid.access };
   t.after(() => Object.assign(plaid, originals));
-  // Three interest charges 30 days apart on $1,000 at 24%, each cycle compounding daily on the balance so far.
+  // Three interest charges 30 days apart on $1,000 at 24%, each cycle compounding daily on the balance
+  // so far. Each posts the day after its statement closes; the newest statement closed 6 days ago.
   const day = (offset) => new Date(Date.now() - offset * 86_400_000).toISOString().slice(0, 10);
   let balance = 100000;
   const charges = [65, 35, 5].map((offset) => {
@@ -313,13 +317,16 @@ test("transactions give each card a derived APR on link and refresh, only with t
   });
   const calls = [];
   plaid.exchange = async () => ({ item_id: "item-t", access_token: "access-sandbox-t" });
-  plaid.fetchCards = async () => ({ cards: [{ id: "card-t", name: "No APR card", mask: null, balance: balance / 100, creditLimit: null, currency: "USD", minimumPayment: 25, dueDate: null, aprs: [] }], fetchedAt: "2026-11-27T12:00:00.000Z" });
+  plaid.fetchCards = async () => ({ cards: [{ id: "card-t", name: "No APR card", mask: null, balance: balance / 100, creditLimit: null, currency: "USD", minimumPayment: 25, dueDate: null, aprs: [],
+    statement: { closedOn: day(6), balance: balance / 100, dueOn: day(-20), paidSince: null, interestCharged: null } }], fetchedAt: "2026-11-27T12:00:00.000Z" });
   plaid.transactions = async (...args) => { calls.push(args); return charges; };
   const linked = (await (await link()).json()).connections[0].cards[0];
   assert.ok(Math.abs(linked.derivedApr.percentage - 24) <= 0.02, String(linked.derivedApr.percentage));
   assert.equal(linked.derivedApr.matchesPlaid, null);
   assert.deepEqual(calls[0].slice(0, 2), ["access-sandbox-t", ["card-t"]]);
-  assert.deepEqual(calls[0].slice(2), [day(100), day(0)]);
+  assert.deepEqual(calls[0].slice(2), [day(730), day(0)]);
+  assert.deepEqual(linked.derivedApr.cycleEnds, [day(6), day(36)]);
+  assert.deepEqual(linked.statement, { closedOn: day(6), balance: balance / 100, dueOn: day(-20), paidSince: 0, interestCharged: true }, "statement activity is saved");
   assert.equal(JSON.stringify(await list()).includes("Interest charge"), false, "transactions aren't saved");
 
   plaid.transactions = async () => { throw new Error("PRODUCT_NOT_READY"); };

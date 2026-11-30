@@ -53,6 +53,10 @@ export async function fetchCards(accessToken: string): Promise<{ cards: Card[]; 
       minimumPayment: liability?.minimum_payment_amount ?? null,
       dueDate: liability?.next_payment_due_date ?? null,
       aprs: (liability?.aprs ?? []).map((apr) => ({ percentage: apr.apr_percentage, type: apr.apr_type, balance: apr.balance_subject_to_apr ?? null })),
+      statement: {
+        closedOn: liability?.last_statement_issue_date ?? null, balance: liability?.last_statement_balance ?? null,
+        dueOn: liability?.next_payment_due_date ?? null, paidSince: null, interestCharged: null,
+      },
     };
   });
   return { cards, fetchedAt: new Date().toISOString() };
