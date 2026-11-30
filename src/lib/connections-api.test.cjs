@@ -202,7 +202,8 @@ test("Link is opened with Snowball's OAuth return page as the redirect URI", asy
   assert.equal(plaid.linkTokenOptions.redirect_uri, `${origin}/oauth`);
   assert.equal(plaid.linkTokenOptions.user.client_user_id, users[0]);
   assert.deepEqual(plaid.linkTokenOptions.products, ["liabilities"]);
-  assert.deepEqual(plaid.linkTokenOptions.required_if_supported_products, ["statements"], "statements are asked once, at link, where the bank offers them");
+  assert.deepEqual(plaid.linkTokenOptions.optional_products, ["statements"], "statements are asked once, at link, without failing the connection when they can't be fetched");
+  assert.equal(plaid.linkTokenOptions.required_if_supported_products, undefined);
   assert.deepEqual(plaid.linkTokenOptions.statements, lastThreeMonths());
   assert.deepEqual(plaid.linkTokenOptions.additional_consented_products, ["transactions"], "transactions consent is asked up front, billed only on use");
   assert.deepEqual(plaid.linkTokenOptions.transactions, { days_requested: 730 }, "Plaid's maximum history, which can't be raised later");

@@ -40,8 +40,10 @@ export async function POST(request: Request) {
     if (!("connectionId" in body)) {
       options.products = [Products.Liabilities];
       options.account_filters = { credit: { account_subtypes: [CreditAccountSubtype.CreditCard] } };
-      // Banks that offer statements must share them; banks that don't still connect.
-      options.required_if_supported_products = [Products.Statements];
+      // Optional, not required-if-supported: Plaid supports Statements only for depository accounts,
+      // so for a credit-card-only link a bank that offers them (Chase) fails extraction, and a
+      // required product would fail the whole connection. Update mode can still add them later.
+      options.optional_products = [Products.Statements];
       options.statements = statementRange();
       // Consent only: Plaid bills Transactions when Snowball first uses it.
       options.additional_consented_products = [Products.Transactions];
