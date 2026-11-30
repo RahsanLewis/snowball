@@ -44,6 +44,14 @@ _Avoid_: Bucket, segment, balance subject to APR (except when discussing Plaid)
 The period between two statements of a card. Interest for the cycle is charged at its end.
 _Avoid_: Statement period, month (when the dates differ)
 
+**Grace period**:
+The time in which a card charges no interest on purchases, because its earlier statements were paid in full by their due dates. Once a balance is carried, it returns only after two statements in a row are paid in full.
+_Avoid_: Interest-free period, 0% period (that is a promo rate)
+
+**Trailing interest**:
+Interest charged on a statement after a carried balance is paid in full, covering the days from the statement date until the payment arrived.
+_Avoid_: Residual interest, leftover interest
+
 **Derived APR**:
 An APR Snowball worked out from the interest a card was actually charged over recent billing cycles, rather than one the institution reported.
 _Avoid_: Estimated APR, calculated APR, effective rate
