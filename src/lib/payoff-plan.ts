@@ -1,4 +1,4 @@
-import type { Card, Connection, PayoffPlan, PlanPayment } from "./types";
+import type { Card, Connection, PayoffPlan, PlanPayment, StatementFacts } from "./types";
 
 export function monthKey(date: Date): string {
   return `${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, "0")}`;
@@ -26,7 +26,9 @@ const PROMO_HOLD = "has a 0% promo rate, and its statement is needed to know whe
 
 // One rate balance: cents owed at this APR, plus interest accrued since it was last posted.
 type Rate = { type: string; apr: number; cents: number; accrued: number };
-type Debt = Omit<PlanPayment, "paymentCents" | "rates"> & { minimumCents: number; dueDay: number | null; rates: Rate[] };
+type Debt = Omit<PlanPayment, "paymentCents" | "rates"> & {
+  minimumCents: number; dueDay: number | null; closeDay: number | null; statement: StatementFacts | null; rates: Rate[];
+};
 
 // Splits a card's balance into rate balances, or explains why it can't be done without guessing
 // (including a 0% promo, which holds the estimate).
@@ -57,7 +59,7 @@ function rateBalances(card: Card, balanceCents: number): Rate[] | string {
   return [{ type: purchase.type, apr: purchase.percentage, cents: balanceCents, accrued: 0 }];
 }
 
-function dueDay(date: string | null): number | null {
+function dayOfMonth(date: string | null | undefined): number | null {
   const day = date && /^\d{4}-\d{2}-(\d{2})$/.exec(date)?.[1];
   return day && Number(day) >= 1 && Number(day) <= 31 ? Number(day) : null;
 }
@@ -79,7 +81,8 @@ function debtsForCalculation(connections: Connection[]): Debt[] {
         issues.push(`${label}: minimum payment missing or invalid`); continue;
       }
       debts.push({ connectionId: connection.id, cardId: card.id, name: card.name, mask: card.mask, institution: connection.institution,
-        apr: Math.max(...rates.map((rate) => rate.apr)), minimumCents: Math.round(card.minimumPayment * 100), dueDay: dueDay(card.dueDate), rates });
+        apr: Math.max(...rates.map((rate) => rate.apr)), minimumCents: Math.round(card.minimumPayment * 100), dueDay: dayOfMonth(card.dueDate),
+        closeDay: dayOfMonth(card.statement?.closedOn), statement: card.statement ?? null, rates });
     }
     if (!connection.cards.length && connection.error) issues.push(`${connection.institution}: card details unavailable`);
   }
@@ -94,45 +97,89 @@ function debtsForCalculation(connections: Connection[]): Debt[] {
 
 const daysInMonth = (key: string) => { const [year, month] = key.split("-").map(Number); return new Date(Date.UTC(year, month, 0)).getUTCDate(); };
 
+// Grace period at the start of a plan. A card starts in grace only on evidence: its latest statement
+// charged no interest, and its balance is paid in full by the due date (payments and credits since
+// the close count; when the due date is still ahead, the plan's payments by then count too).
+// fullInARow counts statements paid in full in a row; two restore grace after a carried balance.
+// statementOwedCents is what's left to pay of the latest statement when its due date is ahead.
+export type GraceState = { grace: boolean; fullInARow: number; awaitingDue: boolean; statementOwedCents: number };
+export function graceAtStart(statement: StatementFacts | null | undefined, now: Date): GraceState {
+  const none = { grace: false, fullInARow: 0, awaitingDue: false, statementOwedCents: 0 };
+  if (!statement?.closedOn || statement.balance === null || !Number.isFinite(statement.balance) || !statement.dueOn) return none;
+  const paidSince = statement.paidSince;
+  const remaining = Math.round(statement.balance * 100) - Math.round((paidSince ?? 0) * 100);
+  const evidence = statement.interestCharged === false && paidSince !== null;
+  if (statement.dueOn > now.toISOString().slice(0, 10)) {
+    return { grace: evidence, fullInARow: evidence ? 1 : 0, awaitingDue: true, statementOwedCents: Math.max(0, remaining) };
+  }
+  const paid = paidSince !== null && remaining <= 0;
+  return { ...none, grace: evidence && paid, fullInARow: paid ? (evidence ? 2 : 1) : 0 };
+}
+
 // Simulates the plan day by day, as issuers charge interest: each rate balance accrues APR ÷ 365
 // daily, compounding, from tomorrow. Payments start next month on each card's due day (the 1st
-// when unknown, the month's last day when it's shorter). Accrued interest posts, rounded to the
-// cent, when the card is paid and at each month's end. Each card's minimum goes to its
-// lowest-APR rate balance first; the rest of the budget goes to the highest-APR rate balance
-// across all cards, paid on that card's due day.
+// when unknown; the month's last day when it's shorter). Interest posts, rounded to the cent, at
+// each card's statement close (its closing day from Plaid, or the month's end when unknown), so a
+// payoff leaves trailing interest for the next statement. Each card's minimum goes to its
+// lowest-APR rate balance first; the rest of the budget goes to the highest-APR rate balance across
+// all cards, paid on that card's due day.
+//
+// Grace (cards with a known closing day only): while a card is in grace, the interest accrued in a
+// cycle is waived at its close. A statement not paid in full by its due date ends grace; two
+// statements in a row paid in full restore it.
 function simulate(debts: Debt[], budget: number, months: number, now: Date) {
   const cards = debts.map((debt) => debt.rates.map((rate) => ({ ...rate })));
+  const states = debts.map((debt) => debt.closeDay === null ? graceAtStart(null, now) : graceAtStart(debt.statement, now));
   // Every rate balance, highest APR first, for the extra payment.
   const byApr = cards.flatMap((rates, card) => rates.map((rate) => ({ card, rate }))).sort((a, b) => b.rate.apr - a.rate.apr);
   let interestCents = 0;
   let totalPaidCents = 0;
   let initialPayments: PlanPayment[] = [];
   const accrue = () => { for (const rates of cards) for (const rate of rates) rate.accrued += (rate.cents + rate.accrued) * rate.apr / 36500; };
-  const post = (card: number) => {
-    for (const rate of cards[card]) { const cents = Math.round(rate.accrued); rate.cents += cents; rate.accrued = 0; interestCents += cents; }
+  const owed = (card: number) => cards[card].reduce((sum, rate) => sum + rate.cents, 0);
+  const pay = (card: number, rates: Rate[], cents: number) => {
+    let paid = 0;
+    for (const rate of rates) { const part = Math.min(cents - paid, rate.cents); rate.cents -= part; paid += part; }
+    states[card].statementOwedCents -= paid;
+    return paid;
   };
-  const owed = (card: number) => cards[card].reduce((sum, rate) => sum + rate.cents + Math.round(rate.accrued), 0);
-  const pay = (rates: Rate[], cents: number) => {
-    for (const rate of rates) { const part = Math.min(cents, rate.cents); rate.cents -= part; cents -= part; }
+  const close = (card: number) => {
+    for (const rate of cards[card]) {
+      const cents = states[card].grace ? 0 : Math.round(rate.accrued);
+      rate.cents += cents; rate.accrued = 0; interestCents += cents;
+    }
+    if (debts[card].closeDay !== null) Object.assign(states[card], { statementOwedCents: owed(card), awaitingDue: true });
   };
+  const dueCheck = (card: number) => {
+    const state = states[card];
+    if (debts[card].closeDay === null || !state.awaitingDue) return;
+    state.awaitingDue = false;
+    if (state.statementOwedCents <= 0) { state.fullInARow++; if (state.fullInARow >= 2) state.grace = true; }
+    else { state.fullInARow = 0; state.grace = false; }
+  };
+  // The end of one day: due-date checks, a day of interest, then statements that close today.
+  const endDay = (day: number, days: number, due: number[]) => {
+    for (let card = 0; card < debts.length; card++) if (due[card] === day) dueCheck(card);
+    accrue();
+    for (let card = 0; card < debts.length; card++) if (Math.min(debts[card].closeDay ?? days, days) === day) close(card);
+  };
+  const dueDays = (days: number) => debts.map((debt) => Math.min(debt.dueDay ?? 1, days));
 
   const startMonth = monthKey(now);
-  for (let day = now.getUTCDate() + 1; day <= daysInMonth(startMonth); day++) accrue();
+  const firstDays = daysInMonth(startMonth);
+  for (let day = now.getUTCDate() + 1; day <= firstDays; day++) endDay(day, firstDays, dueDays(firstDays));
   for (let month = 1; month <= months; month++) {
-    const key = addMonths(startMonth, month);
-    const days = daysInMonth(key);
-    const due = debts.map((debt) => Math.min(debt.dueDay ?? 1, days));
+    const days = daysInMonth(addMonths(startMonth, month));
+    const due = dueDays(days);
     if (debts.reduce((sum, debt, card) => sum + Math.min(debt.minimumCents, owed(card)), 0) > budget) return null;
-    const target = byApr.find(({ rate }) => rate.cents + rate.accrued > 0);
+    const target = byApr.find(({ rate }) => rate.cents > 0);
     const extraDay = target ? due[target.card] : 0;
     const paid = debts.map(() => 0);
     let left = budget;
     for (let day = 1; day <= days; day++) {
       for (let card = 0; card < debts.length; card++) {
         if (due[card] !== day) continue;
-        post(card);
-        const minimum = Math.min(debts[card].minimumCents, owed(card), left);
-        pay([...cards[card]].sort((a, b) => a.apr - b.apr), minimum);
+        const minimum = pay(card, [...cards[card]].sort((a, b) => a.apr - b.apr), Math.min(debts[card].minimumCents, left));
         paid[card] += minimum; left -= minimum;
       }
       if (day === extraDay) {
@@ -140,19 +187,20 @@ function simulate(debts: Debt[], budget: number, months: number, now: Date) {
         let extra = left - debts.reduce((sum, debt, card) => due[card] > day ? sum + Math.min(debt.minimumCents, owed(card)) : sum, 0);
         for (const { card, rate } of byApr) {
           if (extra <= 0) break;
-          post(card);
-          const part = Math.min(extra, rate.cents);
-          rate.cents -= part; paid[card] += part; left -= part; extra -= part;
+          const part = pay(card, [rate], extra);
+          paid[card] += part; left -= part; extra -= part;
         }
       }
-      accrue();
+      endDay(day, days, due);
     }
-    for (let card = 0; card < debts.length; card++) post(card);
     totalPaidCents += budget - left;
     if (!safeCents(interestCents) || !safeCents(totalPaidCents) || cards.some((rates) => rates.some((rate) => !safeCents(rate.cents)))) return null;
-    if (month === 1) initialPayments = debts.map(({ minimumCents: _minimum, dueDay: _due, rates, ...debt }, card) => ({
+    if (month === 1) initialPayments = debts.map(({ minimumCents: _minimum, dueDay: _due, closeDay: _close, statement: _statement, rates, ...debt }, card) => ({
       ...debt, rates: rates.map(({ type, apr, cents }) => ({ type, apr, balanceCents: cents })), paymentCents: paid[card] }));
-    if (cards.every((rates) => rates.every((rate) => rate.cents === 0))) return { interestCents, totalPaidCents, initialPayments, payoffMonths: month };
+    // Paid off once nothing is owed and no interest is waiting to post (a card in grace has its waived).
+    if (cards.every((rates, card) => rates.every((rate) => rate.cents === 0 && (states[card].grace || Math.round(rate.accrued) === 0)))) {
+      return { interestCents, totalPaidCents, initialPayments, payoffMonths: month };
+    }
   }
   return null;
 }
@@ -164,6 +212,9 @@ export function calculatePlan(connections: Connection[], duration: number, now =
   // Paying every balance plus up to 62 days of daily interest is a guaranteed feasible upper bound.
   let high = debts.reduce((sum, debt) => sum + debt.rates.reduce((total, rate) => total + Math.ceil(rate.cents * Math.pow(1 + rate.apr / 36500, 62)), 0), 0);
   if (!safeCents(high)) throw new Error("The required payment is outside the supported calculation range.");
+  if (!simulate(debts, high, duration, now)) {
+    throw new Error("Your cards can’t be fully paid off by then: interest that builds up before each card’s last payment posts on its next statement. Choose a later month.");
+  }
   while (low < high) {
     const middle = low + Math.floor((high - low) / 2);
     if (simulate(debts, middle, duration, now)) high = middle;

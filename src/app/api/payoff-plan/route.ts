@@ -11,8 +11,8 @@ export const dynamic = "force-dynamic";
 function fingerprint(connections: Connection[]) {
   return createHash("sha256").update(JSON.stringify(connections.map(({ id, institution, error, cards }) => ({
     id, institution, unavailable: !cards.length && !!error,
-    cards: cards.map(({ id, name, mask, balance, currency, minimumPayment, dueDate, aprs, derivedApr }) =>
-      ({ id, name, mask, balance, currency, minimumPayment, dueDate, aprs, derivedApr: derivedApr?.percentage ?? null })),
+    cards: cards.map(({ id, name, mask, balance, currency, minimumPayment, dueDate, aprs, derivedApr, statement }) =>
+      ({ id, name, mask, balance, currency, minimumPayment, dueDate, aprs, derivedApr: derivedApr?.percentage ?? null, statement: statement ?? null })),
   })))).digest("hex");
 }
 function quoteFor(estimate: unknown) {

@@ -1,6 +1,6 @@
 const assert = require("node:assert/strict");
 const { test } = require("node:test");
-const { calculatePlan, addMonths, monthsUntilTarget } = require("./payoff-plan.ts");
+const { calculatePlan, addMonths, graceAtStart, monthsUntilTarget } = require("./payoff-plan.ts");
 
 const card = (id, balance, apr, limit) => ({ id, name: id, mask: null, balance, creditLimit: limit, currency: "USD", minimumPayment: 25, dueDate: null, aprs: apr === null ? [] : [{ percentage: apr, type: "purchase_apr" }] });
 const connections = [{ id: "one", institution: "One", cards: [card("large", 4000, 25, 10000), card("small", 900, 15, 1000)] }, { id: "two", institution: "Two", cards: [card("middle", 2000, 30, 5000)] }];
@@ -62,16 +62,70 @@ test("interest-bearing single-card result agrees with daily-compounding amortiza
   assert.ok(result.interestCents > 0);
 });
 
-test("one-month interest compounds daily from tomorrow until the due day", () => {
-  // Nov 17-30: 14 days. 100000 x ((1 + 0.12/365)^14 - 1) = 461.26 cents.
+test("interest compounds daily from tomorrow and posts at the statement close; a payoff leaves trailing interest", () => {
+  // No statement date: the cycle closes at month-end. Nov 17-30 is 14 days:
+  // 100000 x ((1 + 0.12/365)^14 - 1) = 461.26, posted Nov 30, so Dec 1 pays 100461 and nothing is left.
   assert.equal(model([card("first", 1000, 12, 2000)], 1).monthlyBudgetCents, 100461);
-  // Due on the 15th: 14 November days + 14 December days. 100000 x ((1 + 0.12/365)^28 - 1) = 924.65.
-  const fifteenth = model([{ ...card("fifteenth", 1000, 12, 2000), dueDate: "2026-12-15" }], 1);
-  assert.equal(fifteenth.monthlyBudgetCents, 100925);
-  assert.equal(fifteenth.interestCents, 925);
-  // A due day of 31 is paid on 28 Feb 2027: Jan 17-31 plus Feb 1-27 is 42 days, 1390.17 cents.
-  const short = calculatePlan([{ id: "one", institution: "Bank", cards: [{ ...card("short", 1000, 12, 2000), dueDate: "2026-12-31" }] }], 1, new Date("2027-01-16T12:00:00Z"));
-  assert.equal(short.monthlyBudgetCents, 101390);
+  // Due on the 15th, interest from Dec 1-14 is still waiting when the balance is paid, and posts Dec 31.
+  const fifteenth = { ...card("fifteenth", 1000, 12, 2000), dueDate: "2026-12-15" };
+  assert.throws(() => model([fifteenth], 1), /can’t be fully paid off by then: interest that builds up before each card’s last payment posts/);
+  // Over 3 months: Dec 15 pays 77879 of 100461, leaving 22582; Dec 31 posts 593; Jan 15 pays 23175;
+  // Jan 31 posts 107 of trailing interest; Feb 15 pays it. At 77878 a cent more is left in February.
+  const three = model([fifteenth], 3);
+  assert.equal(three.monthlyBudgetCents, 77879);
+  assert.equal(three.interestCents, 1161);
+  assert.equal(three.totalPaidCents, 101161);
+  assert.equal(three.estimatedPayoffMonth, "2027-02");
+  // A due day of 31 is paid on 28 Feb 2027, the month's last day, before that day's close.
+  const short = calculatePlan([{ id: "one", institution: "Bank", cards: [{ ...card("short", 1000, 12, 2000), dueDate: "2026-12-31" }] }], 3, new Date("2027-01-16T12:00:00Z"));
+  assert.equal(short.monthlyBudgetCents, 96097);
+  assert.equal(short.interestCents, 1444);
+});
+
+// A card whose statements close on the 10th and are due on the 5th, from Plaid.
+const statementCard = (statement) => ({ ...card("graceful", 1000, 24, 5000), dueDate: "2026-12-05",
+  statement: { closedOn: "2026-11-10", balance: 1000, dueOn: "2026-12-05", paidSince: 0, interestCharged: false, ...statement } });
+
+test("a card in its grace period paid in full is charged no interest", () => {
+  // The Nov 10 statement charged no interest; paying its $1,000 by Dec 5 keeps grace, so the
+  // interest building since Nov 17 is waived at the Dec 10 close.
+  const result = model([statementCard({})], 1);
+  assert.equal(result.monthlyBudgetCents, 100000);
+  assert.equal(result.interestCents, 0);
+  assert.equal(result.estimatedPayoffMonth, "2026-12");
+});
+
+test("underpaying a statement ends grace; two full payments in a row restore it", () => {
+  // Dec 5 pays 50695, so the statement isn't paid in full and grace ends: the Dec 10 close posts
+  // 13.90 of interest from Nov 17. Jan 5 pays the rest (first full payment), and Jan 10 posts 8.43
+  // of trailing interest. Feb 5 pays that (second in a row), so grace returns and Feb 10 waives the rest.
+  const result = model([statementCard({})], 3);
+  assert.equal(result.monthlyBudgetCents, 50695);
+  assert.equal(result.interestCents, 2233);
+  assert.equal(result.totalPaidCents, 102233);
+  assert.equal(result.estimatedPayoffMonth, "2027-02");
+});
+
+test("grace needs evidence: interest on the last statement, unknown payments, or no statement date mean none", () => {
+  // Carrying a balance: the same card whose Nov 10 statement charged interest needs 4 months.
+  // Dec 10 posts 14.55, Jan 10 12.48, Feb 10 5.69 of trailing interest, and Mar 10 nothing (grace back).
+  const carrying = model([statementCard({ interestCharged: true })], 4);
+  assert.equal(carrying.monthlyBudgetCents, 34235);
+  assert.equal(carrying.interestCents, 3272);
+  for (const statement of [{ interestCharged: true }, { paidSince: null }, { interestCharged: null }, { closedOn: null }]) {
+    assert.throws(() => model([statementCard(statement)], 1), /can’t be fully paid off by then/, JSON.stringify(statement));
+  }
+  assert.throws(() => model([{ ...statementCard({}), statement: null }], 1), /can’t be fully paid off by then/);
+});
+
+test("grace at the start follows the latest statement and its due date", () => {
+  const now = new Date("2026-11-16T12:00:00Z");
+  const statement = { closedOn: "2026-11-10", balance: 1000, dueOn: "2026-12-05", paidSince: 0, interestCharged: false };
+  assert.deepEqual(graceAtStart(statement, now), { grace: true, fullInARow: 1, awaitingDue: true, statementOwedCents: 100000 });
+  assert.deepEqual(graceAtStart({ ...statement, dueOn: "2026-11-15", paidSince: 1000 }, now), { grace: true, fullInARow: 2, awaitingDue: false, statementOwedCents: 0 }, "paid in full by a past due date");
+  assert.deepEqual(graceAtStart({ ...statement, dueOn: "2026-11-15", paidSince: 995.49 }, now), { grace: false, fullInARow: 0, awaitingDue: false, statementOwedCents: 0 }, "$4.51 short");
+  assert.deepEqual(graceAtStart({ ...statement, dueOn: "2026-11-15", paidSince: 1000, interestCharged: true }, now), { grace: false, fullInARow: 1, awaitingDue: false, statementOwedCents: 0 }, "the first full payment after carrying");
+  assert.equal(graceAtStart(null, now).grace, false);
 });
 
 test("Avalanche reserves other minimums, targets highest APR, and rolls freed money over", () => {
