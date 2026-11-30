@@ -10,6 +10,9 @@ export const runtime = "nodejs";
 // Months of statements requested. Plaid bills by statements in the range; the newest
 // statement holds the current interest table.
 const STATEMENT_MONTHS = 3;
+// Days of transaction history Plaid fetches when transactions are first read: its maximum. It can't
+// be raised later for that connection, and older billing cycles help confirm derived APRs.
+const TRANSACTION_DAYS = 730;
 
 function statementRange() {
   const today = new Date();
@@ -37,11 +40,14 @@ export async function POST(request: Request) {
     if (!("connectionId" in body)) {
       options.products = [Products.Liabilities];
       options.account_filters = { credit: { account_subtypes: [CreditAccountSubtype.CreditCard] } };
-      // Banks that offer statements must share them; banks that don't still connect.
-      options.required_if_supported_products = [Products.Statements];
+      // Optional, not required-if-supported: Plaid supports Statements only for depository accounts,
+      // so for a credit-card-only link a bank that offers them (Chase) fails extraction, and a
+      // required product would fail the whole connection. Update mode can still add them later.
+      options.optional_products = [Products.Statements];
       options.statements = statementRange();
       // Consent only: Plaid bills Transactions when Snowball first uses it.
       options.additional_consented_products = [Products.Transactions];
+      options.transactions = { days_requested: TRANSACTION_DAYS };
     } else {
       if (typeof body.connectionId !== "string") throw new RequestError("Choose a bank to update.");
       const accessToken = await accessTokenFor(user.id, body.connectionId);
@@ -53,7 +59,10 @@ export async function POST(request: Request) {
       options.access_token = accessToken;
       // Plaid adds Statements after linking only as an update-mode product with a date range.
       if (missing.includes("statements")) { options.products = [Products.Statements]; options.statements = statementRange(); }
-      if (missing.includes("transactions")) options.additional_consented_products = [Products.Transactions];
+      if (missing.includes("transactions")) {
+        options.additional_consented_products = [Products.Transactions];
+        options.transactions = { days_requested: TRANSACTION_DAYS };
+      }
     }
     const { data } = await plaid().linkTokenCreate(options);
     return json({ linkToken: data.link_token });

@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
-import type { Connection, PayoffPlan } from "@/lib/types";
+import type { Connection, PayoffPlan, PlanPayment } from "@/lib/types";
 import { addMonths, monthKey, monthsUntilTarget } from "@/lib/payoff-plan";
 import { dollars, monthLabel } from "@/lib/format";
 import { useConnections } from "./connections-provider";
@@ -70,11 +70,18 @@ function PayoffMonthPicker({ value, onChange, disabled }: {
   </fieldset>;
 }
 
+// Each rate balance a card was modelled with, or its one APR.
+function rateSummary(payment: PlanPayment): string {
+  const label = (rate: PlanPayment["rates"][number]) => `${rate.apr}% APR${rate.type === "derived_apr" ? " (from interest charges)" : ""}`;
+  if (payment.rates.length <= 1) return payment.rates[0] ? label(payment.rates[0]) : `${payment.apr}% APR`;
+  return payment.rates.map((rate) => `${label(rate)} on ${dollars(rate.balanceCents)}`).join(" · ");
+}
+
 function Estimate({ plan }: { plan: PayoffPlan }) {
   return <>
     <section className="hero">
       <p className="label">Monthly payment <InfoTip label="How this payment is calculated">
-        Avalanche: every card gets its minimum, and the rest goes to the highest APR. An estimate, not a guarantee. <Link href="/about#estimates">How estimates work</Link>
+        Avalanche: every card gets its minimum, and the rest goes to the highest APR. Interest is charged daily, as card issuers do. An estimate, not a guarantee. <Link href="/about#estimates">How estimates work</Link>
       </InfoTip></p>
       <p className="hero-amount">{dollars(plan.monthlyBudgetCents)}<span className="per"> / month</span></p>
     </section>
@@ -86,7 +93,7 @@ function Estimate({ plan }: { plan: PayoffPlan }) {
     </dl>
     <h2 className="section-title">First month</h2>
     <ul className="rows">{plan.initialPayments.map((payment) => <li key={`${payment.connectionId}:${payment.cardId}`}><div className="row">
-      <span className="row-main"><span className="row-title">{payment.name}</span><span className="muted">{payment.mask ? `•••• ${payment.mask} · ` : ""}{payment.apr}% APR</span></span>
+      <span className="row-main"><span className="row-title">{payment.name}</span><span className="muted">{payment.mask ? `•••• ${payment.mask} · ` : ""}{rateSummary(payment)}</span></span>
       <span className="amount">{dollars(payment.paymentCents)}</span>
     </div></li>)}</ul>
   </>;

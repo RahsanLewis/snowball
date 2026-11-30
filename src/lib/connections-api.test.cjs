@@ -15,6 +15,7 @@ const plaid = {
   fetchCards: async () => ({ cards: [{ id: "card-1", name: "Test card", mask: "1234", balance: 500, creditLimit: 1000, currency: "USD", minimumPayment: 25, dueDate: "2026-12-15", aprs: [{ percentage: 19.9, type: "purchase_apr" }] }], fetchedAt: "2026-11-27T12:00:00.000Z" }),
   remove: async (token) => { plaid.removed.push(token); },
   access: async () => ({ allowed: ["liabilities", "transactions"], offered: ["liabilities", "statements", "transactions"] }),
+  transactions: async () => [],
 };
 globalThis.__connectionsTestPlaid = {
   itemPublicTokenExchange: async () => ({ data: await plaid.exchange() }),
@@ -25,7 +26,7 @@ const hooks = registerHooks({
   resolve(specifier, context, nextResolve) {
     if (specifier === "@/db/client") return { url: dbClientModule, shortCircuit: true };
     if (specifier === "@/lib/supabase/server") return { url: "data:text/javascript,export async function createClient(){return {auth:globalThis.__connectionsTestAuth}}", shortCircuit: true };
-    if (specifier === "@/lib/plaid") return { url: "data:text/javascript,export function plaid(){return globalThis.__connectionsTestPlaid} export function fetchCards(token){return globalThis.__connectionsTestCards(token)} export function fetchAccess(token){return globalThis.__connectionsTestAccess(token)}", shortCircuit: true };
+    if (specifier === "@/lib/plaid") return { url: "data:text/javascript,export function plaid(){return globalThis.__connectionsTestPlaid} export function fetchCards(token){return globalThis.__connectionsTestCards(token)} export function fetchAccess(token){return globalThis.__connectionsTestAccess(token)} export function fetchTransactions(...args){return globalThis.__connectionsTestTransactions(...args)}", shortCircuit: true };
     if (specifier === "next/server") return nextResolve("next/server.js", context);
     if (specifier.startsWith("@/")) return nextResolve(pathToFileURL(path.join(__dirname, "..", specifier.slice(2)) + ".ts").href, context);
     return nextResolve(specifier, context);
@@ -33,6 +34,7 @@ const hooks = registerHooks({
 });
 globalThis.__connectionsTestCards = (token) => plaid.fetchCards(token);
 globalThis.__connectionsTestAccess = (token) => plaid.access(token);
+globalThis.__connectionsTestTransactions = (...args) => plaid.transactions(...args);
 const connections = require("../app/api/connections/route.ts");
 const exchange = require("../app/api/plaid/exchange/route.ts");
 const linkToken = require("../app/api/plaid/link-token/route.ts");
@@ -52,7 +54,7 @@ const lastThreeMonths = () => {
   return { start_date: start.toISOString().slice(0, 10), end_date: today.toISOString().slice(0, 10) };
 };
 const list = async () => (await (await connections.GET()).json()).connections;
-const users = Array.from({ length: 8 }, (_, index) => `00000000-0000-4000-8000-00000000000${index + 1}`);
+const users = Array.from({ length: 9 }, (_, index) => `00000000-0000-4000-8000-00000000000${index + 1}`);
 let testDb;
 
 before(async () => {
@@ -63,7 +65,7 @@ before(async () => {
 });
 after(async () => {
   await testDb.close();
-  delete globalThis.__connectionsTestAuth; delete globalThis.__connectionsTestPlaid; delete globalThis.__connectionsTestCards; delete globalThis.__connectionsTestAccess;
+  delete globalThis.__connectionsTestAuth; delete globalThis.__connectionsTestPlaid; delete globalThis.__connectionsTestCards; delete globalThis.__connectionsTestAccess; delete globalThis.__connectionsTestTransactions;
 });
 
 test("linking a bank saves the connection and its cards to the signed-in person's account data", async () => {
@@ -200,9 +202,11 @@ test("Link is opened with Snowball's OAuth return page as the redirect URI", asy
   assert.equal(plaid.linkTokenOptions.redirect_uri, `${origin}/oauth`);
   assert.equal(plaid.linkTokenOptions.user.client_user_id, users[0]);
   assert.deepEqual(plaid.linkTokenOptions.products, ["liabilities"]);
-  assert.deepEqual(plaid.linkTokenOptions.required_if_supported_products, ["statements"], "statements are asked once, at link, where the bank offers them");
+  assert.deepEqual(plaid.linkTokenOptions.optional_products, ["statements"], "statements are asked once, at link, without failing the connection when they can't be fetched");
+  assert.equal(plaid.linkTokenOptions.required_if_supported_products, undefined);
   assert.deepEqual(plaid.linkTokenOptions.statements, lastThreeMonths());
   assert.deepEqual(plaid.linkTokenOptions.additional_consented_products, ["transactions"], "transactions consent is asked up front, billed only on use");
+  assert.deepEqual(plaid.linkTokenOptions.transactions, { days_requested: 730 }, "Plaid's maximum history, which can't be raised later");
   assert.equal(plaid.linkTokenOptions.access_token, undefined);
 });
 
@@ -218,6 +222,7 @@ test("updating a bank reopens Link once for everything it offers but hasn't allo
   assert.deepEqual(options.products, ["statements"]);
   assert.deepEqual(options.statements, lastThreeMonths());
   assert.deepEqual(options.additional_consented_products, ["transactions"]);
+  assert.deepEqual(options.transactions, { days_requested: 730 });
   assert.equal(options.redirect_uri, `${origin}/oauth`);
 
   plaid.access = async () => ({ allowed: ["liabilities"], offered: ["liabilities", "transactions"] });
@@ -232,6 +237,7 @@ test("updating a bank reopens Link once for everything it offers but hasn't allo
   options = plaid.linkTokenOptions;
   assert.deepEqual(options.products, ["statements"]);
   assert.equal(options.additional_consented_products, undefined, "transactions already allowed");
+  assert.equal(options.transactions, undefined, "no history setting when transactions aren't being asked for");
 });
 
 test("a bank with nothing left to allow, someone else's bank, or a bad request gets no Link token", async (t) => {
@@ -295,6 +301,45 @@ test("after a consent step, the connection's new access is saved; only for the o
   assert.equal(response.status, 200);
   const connection = (await response.json()).connections.find((item) => item.id === "item-1");
   assert.deepEqual(connection.access, ["liabilities", "statements", "transactions"]);
+});
+
+test("transactions give each card a derived APR on link and refresh, only with transaction access", async (t) => {
+  user = users[8];
+  const originals = { exchange: plaid.exchange, fetchCards: plaid.fetchCards, transactions: plaid.transactions, access: plaid.access };
+  t.after(() => Object.assign(plaid, originals));
+  // Three interest charges 30 days apart on $1,000 at 24%, each cycle compounding daily on the balance
+  // so far. Each posts the day after its statement closes; the newest statement closed 6 days ago.
+  const day = (offset) => new Date(Date.now() - offset * 86_400_000).toISOString().slice(0, 10);
+  let balance = 100000;
+  const charges = [65, 35, 5].map((offset) => {
+    const cents = Math.round(balance * (Math.pow(1 + 0.24 / 365, 30) - 1));
+    balance += cents;
+    return { accountId: "card-t", date: day(offset), amount: cents / 100, pending: false, category: "BANK_FEES_INTEREST_CHARGE", name: "Interest charge" };
+  });
+  const calls = [];
+  plaid.exchange = async () => ({ item_id: "item-t", access_token: "access-sandbox-t" });
+  plaid.fetchCards = async () => ({ cards: [{ id: "card-t", name: "No APR card", mask: null, balance: balance / 100, creditLimit: null, currency: "USD", minimumPayment: 25, dueDate: null, aprs: [],
+    statement: { closedOn: day(6), balance: balance / 100, dueOn: day(-20), paidSince: null, interestCharged: null } }], fetchedAt: "2026-11-27T12:00:00.000Z" });
+  plaid.transactions = async (...args) => { calls.push(args); return charges; };
+  const linked = (await (await link()).json()).connections[0].cards[0];
+  assert.ok(Math.abs(linked.derivedApr.percentage - 24) <= 0.02, String(linked.derivedApr.percentage));
+  assert.equal(linked.derivedApr.matchesPlaid, null);
+  assert.deepEqual(calls[0].slice(0, 2), ["access-sandbox-t", ["card-t"]]);
+  assert.deepEqual(calls[0].slice(2), [day(730), day(0)]);
+  assert.deepEqual(linked.derivedApr.cycleEnds, [day(6), day(36)]);
+  assert.deepEqual(linked.statement, { closedOn: day(6), balance: balance / 100, dueOn: day(-20), paidSince: 0, interestCharged: true }, "statement activity is saved");
+  assert.equal(JSON.stringify(await list()).includes("Interest charge"), false, "transactions aren't saved");
+
+  plaid.transactions = async () => { throw new Error("PRODUCT_NOT_READY"); };
+  const kept = (await (await connections.POST(request("/api/connections", "POST", {}))).json()).connections[0];
+  assert.equal(kept.error, null, "a failed transactions read doesn't fail the refresh");
+  assert.deepEqual(kept.cards[0].derivedApr, linked.derivedApr, "the earlier derived APR is kept");
+
+  plaid.access = async () => ({ allowed: ["liabilities"], offered: ["liabilities", "transactions"] });
+  plaid.transactions = async (...args) => { calls.push(args); return charges; };
+  const withoutAccess = (await (await connections.POST(request("/api/connections", "POST", {}))).json()).connections[0];
+  assert.equal(calls.length, 1, "transactions aren't read without access");
+  assert.equal(withoutAccess.cards[0].derivedApr ?? null, null);
 });
 
 test("account actions are refused while another is in progress", async () => {

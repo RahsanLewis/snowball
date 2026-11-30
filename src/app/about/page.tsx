@@ -6,13 +6,17 @@ export default function AboutPage() {
     <p className="muted subtitle">How the numbers are worked out, and what this prototype keeps.</p>
 
     <h2 id="estimates">How estimates work</h2>
-    <p>Payoff plans use the <strong>Avalanche</strong> method. Each month, every card receives its reported minimum payment, and the remaining money goes to the card with the highest APR. When a card is paid off, its money moves to the next card.</p>
+    <p>Payoff plans use the <strong>Avalanche</strong> method. Each month, every card receives its reported minimum payment on its due day, and the remaining money goes to the balance with the highest APR. When a balance is paid off, its money moves to the next one.</p>
     <p>Snowball finds the lowest constant monthly payment that clears all balances by the month you choose, from next month up to 100 years ahead. The final payment may be smaller, and minimum payments can clear debt before your target.</p>
     <ul>
-      <li>Each card’s highest reported APR is applied to its entire balance, and rates don’t change.</li>
-      <li>Interest is calculated monthly as APR ÷ 12, rounded to cents. Card issuers may calculate interest daily.</li>
+      <li>Interest is charged daily, as card issuers do: APR ÷ 365 each day, compounding. It’s added to the balance when each card’s statement closes, so interest from before your last payment shows up on the next statement (trailing interest). Rates don’t change.</li>
+      <li>A card in its grace period is charged no interest while each statement is paid in full by its due date. Snowball counts a card as in grace only when its latest statement charged no interest and is paid in full. Missing one full payment ends grace; it returns after two statements in a row are paid in full.</li>
+      <li>When the bank reports how much of a card’s balance each APR applies to, each part is charged its own rate. Otherwise the whole balance is charged the purchase APR.</li>
+      <li>Like card issuers, a card’s minimum pays its lowest-rate balance first, and anything extra pays the highest-rate balance.</li>
+      <li>When a bank doesn’t report a card’s APR, Snowball works it out from the interest it charged, using transactions. The newest billing cycle must match the bank’s own statement balance, and an earlier cycle must give the same rate. It also uses this to check reported APRs, and the card page says when they don’t match.</li>
+      <li>A card with a 0% promo rate holds the estimate, because banks don’t report when the 0% ends. Snowball doesn’t guess; the card’s statement is needed.</li>
       <li>Reported minimum payments stay constant until a balance is nearly paid off.</li>
-      <li>The first payment is one month after the plan is calculated. The plan assumes no new purchases, fees, or missed payments.</li>
+      <li>Payments start next month, on each card’s due day. Interest also builds up until then. The plan assumes no new purchases, fees, or missed payments.</li>
       <li>Every card with a balance needs a USD balance, an APR, and a minimum payment, or Snowball can’t give a complete estimate.</li>
     </ul>
     <p>Results are estimates, not guarantees. Snowball doesn’t schedule or make payments. A longer timeframe lowers the monthly payment but usually increases interest.</p>

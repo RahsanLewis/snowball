@@ -5,10 +5,30 @@ import { useParams, useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { missingAccess, needsStatement } from "@/lib/card-facts";
 import { dueDate, money } from "@/lib/format";
+import { graceAtStart } from "@/lib/payoff-plan";
 import type { Card, Connection, StatementSummary } from "@/lib/types";
 import { useConnections } from "./connections-provider";
 
 const cardHref = (id: string) => `/cards/${encodeURIComponent(id)}`;
+
+// Whether the card's latest statement leaves it in a grace period, as plans see it.
+function graceLabel(card: Card): string | null {
+  const statement = card.statement;
+  if (!statement?.closedOn) return null;
+  if (statement.paidSince === null || statement.interestCharged === null) return "Unknown without transaction access, so plans charge interest";
+  const state = graceAtStart(statement, new Date());
+  if (state.grace && state.awaitingDue) return `Yes, if the statement is paid in full by ${dueDate(statement.dueOn)}`;
+  if (state.grace) return "Yes";
+  return statement.interestCharged ? "No: the last statement charged interest" : "No: the last statement wasn’t paid in full";
+}
+
+// Which billing cycles a derived APR came from.
+function derivedSource(card: Card): string | null {
+  const derived = card.derivedApr;
+  if (!derived) return null;
+  const skipped = derived.skippedCycles ? ` ${derived.skippedCycles} cycle${derived.skippedCycles === 1 ? "" : "s"} in between disagreed and ${derived.skippedCycles === 1 ? "was" : "were"} skipped.` : "";
+  return `Worked out from the interest charged in the cycles closing ${derived.cycleEnds.map(dueDate).join(" and ")}, checked against the statement balance.${skipped}`;
+}
 
 const accessNames: Record<string, string> = { liabilities: "card details", transactions: "transactions", statements: "statements" };
 // The access Snowball uses, in plain words, so a person can check what each bank shares.
@@ -92,9 +112,18 @@ export function CardDetail() {
       <div><dt>Payment due</dt><dd>{dueDate(card.dueDate)}</dd></div>
       <div><dt>Credit limit</dt><dd>{money(card.creditLimit, card.currency)}</dd></div>
       <div><dt>APR</dt><dd>{card.aprs.length ? <span className="apr-list">{card.aprs.map((apr, index) =>
-        <span key={`${apr.type}-${index}`}>{apr.percentage.toLocaleString("en-US")}%<small>{apr.type.replaceAll("_", " ")}</small></span>)}</span> : "Not provided"}</dd></div>
+        <span key={`${apr.type}-${index}`}>{apr.percentage.toLocaleString("en-US")}%<small>{apr.type.replaceAll("_", " ")}{typeof apr.balance === "number" ? ` · on ${money(apr.balance, card.currency)}` : ""}</small></span>)}</span>
+        : card.derivedApr ? <span className="apr-list"><span>{card.derivedApr.percentage.toLocaleString("en-US")}%<small>worked out from interest charges</small></span></span>
+        : "Not provided"}</dd></div>
+      {card.statement?.closedOn && <div><dt>Last statement</dt><dd>{dueDate(card.statement.closedOn)} · {money(card.statement.balance, card.currency)}</dd></div>}
+      {typeof card.statement?.paidSince === "number" && <div><dt>Paid since statement</dt><dd>{money(card.statement.paidSince, card.currency)}</dd></div>}
+      {graceLabel(card) && <div><dt>Grace period</dt><dd>{graceLabel(card)}</dd></div>}
       <div><dt>Last fetched</dt><dd>{connection.fetchedAt ? new Date(connection.fetchedAt).toLocaleString() : "Not yet"}</dd></div>
     </dl>
+    {derivedSource(card) && <p className="muted">{derivedSource(card)}</p>}
+    {card.aprs.length > 0 && card.derivedApr?.matchesPlaid === false && <p className="notice">
+      The interest {connection.institution} charged recently works out to {card.derivedApr.percentage.toLocaleString("en-US")}% APR, which doesn’t match the APR it reports. Plans use the reported APR.
+    </p>}
     <Statements connection={connection} card={card} />
     <button className="danger-text" disabled={disabled} onClick={() => dialog.current?.showModal()}>Disconnect {connection.institution}</button>
     <dialog ref={dialog} aria-labelledby="disconnect-title">
