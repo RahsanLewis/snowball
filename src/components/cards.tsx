@@ -3,10 +3,12 @@
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
+import { availableFrames, cardKey } from "@/lib/balance-history";
 import { missingAccess, needsStatement } from "@/lib/card-facts";
 import { dueDate, money } from "@/lib/format";
 import { graceAtStart } from "@/lib/payoff-plan";
 import type { Card, Connection, StatementSummary } from "@/lib/types";
+import { BalanceChange } from "./balance-change";
 import { useConnections } from "./connections-provider";
 
 const cardHref = (id: string) => `/cards/${encodeURIComponent(id)}`;
@@ -39,7 +41,7 @@ function accessSummary(connection: Connection): string {
 }
 
 export function CardList() {
-  const { data, loading, disabled, connect, updateAllBanks, refresh, disconnect } = useConnections();
+  const { data, changes, loading, disabled, connect, updateAllBanks, refresh, disconnect } = useConnections();
   const needsUpdate = data.connections.some((connection) => missingAccess(connection).length > 0);
   return <>
     <header className="page-head">
@@ -60,12 +62,16 @@ export function CardList() {
         </div>
         <p className="muted access-line">{accessSummary(connection)}</p>
         {connection.error && <p className="notice error" role="alert">{connection.error}{connection.fetchedAt ? " Showing previously fetched details." : ""}</p>}
+        {/* The card's link covers the whole row; the balance change is a separate button on top of it. */}
         {connection.cards.length > 0 && <ul className="rows">{connection.cards.map((card) => <li key={card.id}>
-          <Link className="row" href={cardHref(card.id)}>
-            <span className="row-main"><span className="row-title">{card.name}</span>{card.mask && <span className="muted">•••• {card.mask}</span>}</span>
-            <span className="amount">{money(card.balance, card.currency)}</span>
+          <div className="row linked-row">
+            <span className="row-main"><Link className="row-title row-link" href={cardHref(card.id)}>{card.name}</Link>{card.mask && <span className="muted">•••• {card.mask}</span>}</span>
+            <span className="row-side">
+              <span className="amount">{money(card.balance, card.currency)}</span>
+              <BalanceChange comparisons={changes?.cards[cardKey(connection.id, card.id)]} currency={card.currency} available={availableFrames(changes)} />
+            </span>
             <span className="chev" aria-hidden="true">›</span>
-          </Link>
+          </div>
         </li>)}</ul>}
         {!connection.cards.length && !connection.error && <p className="muted">No credit cards were returned for this connection.</p>}
       </section>)}
@@ -73,7 +79,7 @@ export function CardList() {
 }
 
 export function CardDetail() {
-  const { data, loading, disabled, disconnect } = useConnections();
+  const { data, changes, loading, disabled, disconnect } = useConnections();
   const { id } = useParams<{ id: string }>();
   const router = useRouter();
   const dialog = useRef<HTMLDialogElement>(null);
@@ -105,6 +111,7 @@ export function CardDetail() {
     <section className="hero">
       <p className="label">Current balance</p>
       <p className="hero-amount">{money(card.balance, card.currency)}</p>
+      <BalanceChange comparisons={changes?.cards[cardKey(connection.id, card.id)]} currency={card.currency} available={availableFrames(changes)} />
     </section>
     {connection.error && <p className="notice error" role="alert">{connection.error}{connection.fetchedAt ? " Showing previously fetched details." : ""}</p>}
     <dl className="details">
