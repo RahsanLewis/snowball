@@ -1,9 +1,9 @@
 import { requireUser } from "@/lib/auth";
 import { assertSameOrigin, errorMessage, failure, json, readBody, RequestError } from "@/lib/http";
-import { addDerivedAprs } from "@/lib/derived-apr";
+import { addDerivedAprs, type CardTransaction } from "@/lib/derived-apr";
 import { fetchAccess, fetchCards, fetchTransactions, plaid } from "@/lib/plaid";
 import { anyDueForRefresh } from "@/lib/refresh";
-import { accessTokenFor, listConnections, markConnectionError, markRefreshAttempted, removeConnection, saveAccess, saveCards, withAccountLock } from "@/lib/store";
+import { accessTokenFor, listConnections, markConnectionError, markRefreshAttempted, removeConnection, saveAccess, saveBalanceHistory, saveCards, withAccountLock } from "@/lib/store";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -36,9 +36,17 @@ export async function POST(request: Request) {
         // Access decides which prompts to show and whether transactions can be read; keep the last known value on failure.
         let allowed = saved;
         try { const access = await fetchAccess(token); allowed = access.allowed; await saveAccess(user.id, id, access); } catch {}
-        const cards = await addDerivedAprs(fetched.cards, allowed, previous, (accountIds, from, to) => fetchTransactions(token, accountIds, from, to));
+        // The transactions read for derived APRs also rebuild balance history.
+        const read: { transactions?: CardTransaction[]; from?: string } = {};
+        const cards = await addDerivedAprs(fetched.cards, allowed, previous, async (accountIds, from, to) => {
+          read.from = from;
+          return read.transactions = await fetchTransactions(token, accountIds, from, to);
+        });
         try { await saveCards(user.id, id, { ...fetched, cards }); }
-        catch (error) { await markConnectionError(user.id, id, errorMessage(error)); }
+        catch (error) { await markConnectionError(user.id, id, errorMessage(error)); return; }
+        // Balance history is secondary: if saving it fails, the refresh still succeeded and the next one fills it in.
+        try { await saveBalanceHistory(user.id, id, { cards, fetchedAt: fetched.fetchedAt, transactions: read.transactions ?? null, from: read.from ?? fetched.fetchedAt }); }
+        catch {}
       }));
       return json({ connections: await listConnections(user.id), refreshed: true });
     });
