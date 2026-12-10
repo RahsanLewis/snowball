@@ -2,7 +2,8 @@ import { requireUser } from "@/lib/auth";
 import { assertSameOrigin, errorMessage, failure, json, readBody, RequestError } from "@/lib/http";
 import { addDerivedAprs } from "@/lib/derived-apr";
 import { fetchAccess, fetchCards, fetchTransactions, plaid } from "@/lib/plaid";
-import { accessTokenFor, listConnections, markConnectionError, removeConnection, saveAccess, saveCards, withAccountLock } from "@/lib/store";
+import { anyDueForRefresh } from "@/lib/refresh";
+import { accessTokenFor, listConnections, markConnectionError, markRefreshAttempted, removeConnection, saveAccess, saveCards, withAccountLock } from "@/lib/store";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -12,12 +13,20 @@ export async function GET() {
   catch (error) { return failure(error); }
 }
 
+// Refreshes every connection. With { automatic: true }, it does so only when at least one connection
+// is due for refresh, and otherwise returns the saved connections without calling Plaid.
 export async function POST(request: Request) {
   try {
     assertSameOrigin(request);
     const user = await requireUser();
+    // The Refresh button sends no body; automatic refreshes send { automatic: true }.
+    const automatic = request.headers.get("content-type")?.startsWith("application/json")
+      ? (await readBody(request)).automatic === true : false;
     return await withAccountLock(user.id, async () => {
-      await Promise.all((await listConnections(user.id)).map(async ({ id, cards: previous, access: saved }) => {
+      const current = await listConnections(user.id);
+      if (automatic && !anyDueForRefresh(current)) return json({ connections: current, refreshed: false });
+      await markRefreshAttempted(user.id);
+      await Promise.all(current.map(async ({ id, cards: previous, access: saved }) => {
         let token: string;
         let fetched: Awaited<ReturnType<typeof fetchCards>>;
         try {
@@ -31,7 +40,7 @@ export async function POST(request: Request) {
         try { await saveCards(user.id, id, { ...fetched, cards }); }
         catch (error) { await markConnectionError(user.id, id, errorMessage(error)); }
       }));
-      return json({ connections: await listConnections(user.id) });
+      return json({ connections: await listConnections(user.id), refreshed: true });
     });
   } catch (error) { return failure(error); }
 }

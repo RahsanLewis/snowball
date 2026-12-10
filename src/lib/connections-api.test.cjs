@@ -54,7 +54,7 @@ const lastThreeMonths = () => {
   return { start_date: start.toISOString().slice(0, 10), end_date: today.toISOString().slice(0, 10) };
 };
 const list = async () => (await (await connections.GET()).json()).connections;
-const users = Array.from({ length: 9 }, (_, index) => `00000000-0000-4000-8000-00000000000${index + 1}`);
+const users = Array.from({ length: 12 }, (_, index) => `00000000-0000-4000-8000-${String(index + 1).padStart(12, "0")}`);
 let testDb;
 
 before(async () => {
@@ -342,6 +342,85 @@ test("transactions give each card a derived APR on link and refresh, only with t
   assert.equal(withoutAccess.cards[0].derivedApr ?? null, null);
 });
 
+const automaticRefresh = () => connections.POST(request("/api/connections", "POST", { automatic: true }));
+// Moves a connection's last refresh attempt into the past, as if time had passed.
+const attemptedAgo = (id, hours) => testDb.client.query(
+  "update plaid_items set refresh_attempted_at = $1 where plaid_item_id = $2", [new Date(Date.now() - hours * 3_600_000), id]);
+// Counts Plaid card fetches while a test runs.
+const countFetches = (t) => {
+  const original = plaid.fetchCards;
+  const counter = { calls: 0 };
+  plaid.fetchCards = async (token) => { counter.calls++; return original(token); };
+  t.after(() => { plaid.fetchCards = original; });
+  return counter;
+};
+const linkTwo = async (t, prefix) => {
+  let next = 1;
+  plaid.exchange = async () => ({ item_id: `item-${prefix}${next}`, access_token: `access-sandbox-${prefix}${next++}` });
+  t.after(() => { plaid.exchange = async () => ({ item_id: "item-1", access_token: "access-sandbox-synthetic-1" }); });
+  await link("Bank A");
+  await link("Bank B");
+};
+
+test("linking records a refresh attempt, so a new connection isn't due for refresh", async (t) => {
+  user = users[9];
+  await linkTwo(t, "n");
+  const fetches = countFetches(t);
+  for (const connection of await list()) assert.ok(Date.now() - Date.parse(connection.refreshAttemptedAt) < 60_000);
+  const response = await automaticRefresh();
+  assert.equal(response.status, 200);
+  const body = await response.json();
+  assert.equal(body.refreshed, false);
+  assert.equal(body.connections.length, 2);
+  assert.equal(fetches.calls, 0, "Plaid isn't called when nothing is due");
+});
+
+test("an automatic refresh refreshes every connection once any one is due", async (t) => {
+  user = users[10];
+  await linkTwo(t, "a");
+  await attemptedAgo("item-a1", 13);
+  const fetches = countFetches(t);
+  const body = await (await automaticRefresh()).json();
+  assert.equal(body.refreshed, true);
+  assert.equal(fetches.calls, 2, "both connections, not just the due one");
+  for (const connection of body.connections) assert.ok(Date.now() - Date.parse(connection.refreshAttemptedAt) < 60_000);
+  assert.equal((await (await automaticRefresh()).json()).refreshed, false, "and then none is due");
+  assert.equal(fetches.calls, 2);
+});
+
+test("a failed automatic refresh still counts, so it isn't retried within 12 hours", async (t) => {
+  user = users[11];
+  await linkTwo(t, "f");
+  await attemptedAgo("item-f1", 13);
+  await attemptedAgo("item-f2", 13);
+  const original = plaid.fetchCards;
+  let calls = 0;
+  plaid.fetchCards = async () => { calls++; throw new Error("institution down"); };
+  t.after(() => { plaid.fetchCards = original; });
+  const failed = await (await automaticRefresh()).json();
+  assert.equal(failed.refreshed, true);
+  assert.equal(calls, 2);
+  assert.ok(failed.connections.every((connection) => connection.error), "each failure is reported");
+  const again = await (await automaticRefresh()).json();
+  assert.equal(again.refreshed, false);
+  assert.equal(calls, 2, "no retry yet");
+  assert.ok(again.connections.every((connection) => connection.error), "the errors stay visible");
+  await attemptedAgo("item-f1", 12.5);
+  await (await automaticRefresh()).json();
+  assert.equal(calls, 4, "retried once 12 hours have passed");
+});
+
+test("the Refresh button refreshes even when nothing is due", async (t) => {
+  user = users[9];
+  const fetches = countFetches(t);
+  const body = await (await connections.POST(request("/api/connections", "POST", {}))).json();
+  assert.equal(body.refreshed, true);
+  assert.equal(fetches.calls, 2);
+  const noBody = await connections.POST(new Request(`${origin}/api/connections`, { method: "POST", headers: { origin, host: "127.0.0.1:3000" } }));
+  assert.equal(noBody.status, 200, "the button sends no body");
+  assert.equal(fetches.calls, 4);
+});
+
 test("account actions are refused while another is in progress", async () => {
   user = users[0];
   const store = require("./store.ts");
@@ -351,6 +430,7 @@ test("account actions are refused while another is in progress", async () => {
       await connections.POST(request("/api/connections", "POST", {})),
       await connections.DELETE(request("/api/connections", "DELETE", { id: "item-1" })),
       await recordAccess("item-1"),
+      await automaticRefresh(),
     ]) {
       assert.equal(response.status, 409);
       assert.equal((await response.json()).error, "Another account action is in progress. Please try again shortly.");
