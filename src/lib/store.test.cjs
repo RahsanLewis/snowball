@@ -91,3 +91,13 @@ test("a connection starts with no recorded access, and saving access replaces it
   assert.deepEqual((await find(userB, "item-access-b")).access, [], "another person's connection is untouched");
   assert.deepEqual((await find(userB, "item-access-b")).offered, []);
 });
+
+test("balance history has row-level security and is read only for its owner", async () => {
+  const [{ relrowsecurity }] = (await testDb.client.query("select relrowsecurity from pg_class where relname = 'balance_history'")).rows;
+  assert.equal(relrowsecurity, true);
+  await store.addConnection(userA, { id: "item-history-a", institution: "Chase", accessToken: "access-production-history-a" });
+  const fetchedAt = "2026-12-10T15:00:00.000Z";
+  await store.saveBalanceHistory(userA, "item-history-a", { cards: [{ id: "card-1", balance: 12.34 }, { id: "card-2", balance: null }], fetchedAt, transactions: null, from: fetchedAt });
+  assert.deepEqual(await store.listBalanceHistory(userA), [{ connectionId: "item-history-a", cardId: "card-1", day: "2026-12-10", cents: 1234, source: "recorded" }], "cards without a balance aren't saved");
+  assert.deepEqual(await store.listBalanceHistory(userB), []);
+});

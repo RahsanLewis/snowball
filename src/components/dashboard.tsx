@@ -1,15 +1,17 @@
 "use client";
 
 import Link from "next/link";
+import { availableFrames } from "@/lib/balance-history";
 import { dueDate, money } from "@/lib/format";
 import { dateKey, nextPaymentDue, totalOwed } from "@/lib/summary";
+import { BalanceChange } from "./balance-change";
 import { useConnections } from "./connections-provider";
 import { InfoTip } from "./info-tip";
 import { PlanSummary } from "./payoff-plan";
 
 // Home: only what matters day to day. Details live on /cards, /plan, and /about.
 export function Dashboard() {
-  const { data, loading, disabled, connect } = useConnections();
+  const { data, changes, loading, disabled, connect } = useConnections();
   if (loading) return <p className="muted" role="status">Loading…</p>;
   if (!data.connections.length) return <section className="empty">
     <h1>All your card debt in one place.</h1>
@@ -25,6 +27,7 @@ export function Dashboard() {
         Combined USD balance from your last refresh{included < count ? `; ${count - included} of ${count} cards without a USD balance aren’t included` : ""}. <Link href="/about#data">About your data</Link>
       </InfoTip></h1>
       <p className="hero-amount">{included ? money(totalUsd, "USD") : "—"}</p>
+      {included > 0 && <BalanceChange comparisons={changes?.total} currency="USD" available={availableFrames(changes)} />}
     </section>
     {data.connections.some((connection) => connection.error) && <p className="notice">Some cards couldn’t refresh. <Link href="/cards">Review cards</Link></p>}
     <ul className="rows summary-grid">

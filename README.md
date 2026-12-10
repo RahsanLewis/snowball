@@ -7,6 +7,7 @@ Snowball is a local web app prototype for people who want a clearer picture of t
 - Sign up or sign in with email and password (with email confirmation and password reset) or Google, through Supabase Auth. Cards and plans belong to the signed-in account.
 - Connect credit cards through Plaid Link and the Liabilities API, including banks that sign you in on their own website (OAuth).
 - See what matters at a glance on the overview: total USD owed, your payoff plan's monthly payment, and the next payment due.
+- See a **balance change** like "▼ 12.3% from last month" next to the total owed, each card in the Cards list, and each card page. Going down is green, going up is red. Select it to pick a **time frame** (1W, 1M, 3M, 6M, 1Y, All) and switch between a percentage and an amount; the choice applies everywhere and is remembered in this browser.
 - Browse cards by institution on the **Cards** page, and open a card for its balance, credit limit, APRs (or a derived APR and the cycles it came from), minimum payment, due date, latest statement, payments since it, grace-period status, and last-fetched time.
 - Connecting a bank asks once for card details, transactions, and (where the bank offers them) statements. The Cards page shows each bank's access, and **Update all banks** catches up older connections one bank after another. Allowed statements are listed on the card page and open as PDFs streamed from Plaid, never stored.
 - Refresh available details and disconnect institutions (with confirmation) with all their linked cards.
@@ -31,7 +32,7 @@ Snowball is a local web app prototype for people who want a clearer picture of t
 - Next.js App Router and API route handlers
 - Plaid SDK using Production
 - Supabase Auth through `@supabase/ssr` (server-side only), with `src/proxy.ts` refreshing sessions and guarding private pages
-- Supabase Postgres (Drizzle) for each user's account data: connections, cards, and the payoff plan
+- Supabase Postgres (Drizzle) for each user's account data: connections, cards, balance history, and the payoff plan
 - AES-256-GCM encryption for stored Plaid access tokens
 - PGlite (in-memory Postgres) for SQL-backed tests
 
@@ -106,7 +107,7 @@ Snowball requires a Supabase project for sign-in and for storing each user's con
    node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"
    ```
 
-4. Apply the migrations in `drizzle/`: `npx drizzle-kit migrate`. This changes the database. `0002_connection_access` and `0003_connection_offered` add the saved access columns and change no data; select **Refresh** afterwards so each bank's access is recorded. `0004_connection_refresh_attempt` adds when each connection was last refreshed or tried and changes no data; until a connection's first attempt is recorded, its last-fetched time decides when it's due for refresh. `0001_remove_sandbox_data` permanently deletes every saved connection and payoff plan, because everything saved before the switch to Production came from Plaid Sandbox; those Sandbox Items are not revoked at Plaid.
+4. Apply the migrations in `drizzle/`: `npx drizzle-kit migrate`. This changes the database. `0002_connection_access` and `0003_connection_offered` add the saved access columns and change no data; select **Refresh** afterwards so each bank's access is recorded. `0005_balance_history` adds the balance history table and changes no existing data; history fills in at the next refresh. `0004_connection_refresh_attempt` adds when each connection was last refreshed or tried and changes no data; until a connection's first attempt is recorded, its last-fetched time decides when it's due for refresh. `0001_remove_sandbox_data` permanently deletes every saved connection and payoff plan, because everything saved before the switch to Production came from Plaid Sandbox; those Sandbox Items are not revoked at Plaid.
 5. In the Supabase dashboard, under **Authentication → URL Configuration**, set the Site URL to `https://127.0.0.1:3000` (your `APP_ORIGIN`) and add `https://127.0.0.1:3000/**` as a redirect URL. (Sign-in links include a return path, so an exact callback URL is not enough.)
 6. Optional, and only possible after setting up custom SMTP: under **Authentication → Email Templates**, change the link in **Confirm signup** to `{{ .SiteURL }}/auth/confirm?token_hash={{ .TokenHash }}&type=email` and in **Reset password** to `{{ .SiteURL }}/auth/confirm?token_hash={{ .TokenHash }}&type=recovery&next=/reset-password`. These links work in any browser. With the default templates, confirmation and reset links go through `/auth/callback` and must be opened in the same browser where you signed up or requested the reset; otherwise sign-in shows that the link has expired.
 7. For Google sign-in, create an OAuth client in Google Cloud with the authorized redirect URI `https://<project-ref>.supabase.co/auth/v1/callback`, then enter its client ID and secret under **Authentication → Providers → Google**.
@@ -139,6 +140,8 @@ The calculator splits each card's balance into rate balances and simulates the p
 - Link asks Plaid for 730 days of transaction history, its maximum. Plaid sets that only when a bank's transactions are first read, so banks read before this keep about 90 days; disconnecting and connecting again starts a fresh history.
 - Reported minimums remain constant until capped by the remaining balance plus interest. The app does not yet model issuer minimum-payment formulas.
 - The first payment is in the month after the calculation month, on each card's due day from Plaid (the 1st when unknown; the month's last day when the month is shorter). Interest also accrues for the rest of the calculation month. Payments the person makes this month aren't modelled. There are no new purchases, fees, or missed payments.
+- **Balance history**: each refresh (and linking) saves every card's balance for that day ("recorded"). For banks with transaction access, it also rebuilds each earlier day from the transactions it already reads: a day's balance is the current balance minus every posted transaction after it, starting the day before the earliest posted transaction (up to 730 days). Pending transactions are skipped. Rebuilt days aren't checked against statements, so a bank with missing transactions can show a wrong change. A recorded day is never replaced by a rebuilt one. Disconnecting deletes the bank's history.
+- **Balance changes** compare the current balance with the balance at the end of the same day one time frame ago, in UTC (months clamp to their last day, so a month before March 31 is February 28). A recorded-only day can stand in for a day up to 3 days later. Cards without a balance for that day show "Not enough history"; the total compares only USD cards that have one, against those same cards' current balances, and says how many it covers. **All** goes back to each card's earliest day, and for the total to the latest of those so every card with history counts. When the earlier balance was $0 or less, the change is shown as an amount.
 - Positive debts must have USD balances, usable APRs, and reported minimum payments. Missing or invalid inputs prevent a complete estimate instead of silently omitting debts. Known zero or credit balances require no payment. Failed refreshes can leave cached data; the Plan page identifies this limitation.
 - The payoff-month picker accepts next month through 100 years ahead. Current and past months, malformed dates, and dates beyond that range are rejected on both client and server. The server converts the selected month into the number of monthly payments using the UTC calculation month. Monetary calculations are bounded to $10 billion and APRs to 0–1,000%; unsupported values produce an error.
 
@@ -168,6 +171,7 @@ snowball/
 │   ├── app/
 │   │   ├── api/
 │   │   │   ├── payoff-plan/route.ts     # Preview, save, and read the saved payoff plan
+│   │   │   ├── balance-history/route.ts  # Balance changes for every card and the total
 │   │   │   ├── connections/route.ts      # Read, refresh, and disconnect
 │   │   │   ├── connections/access/route.ts # Save a connection's access after a consent step
 │   │   │   ├── statements/route.ts       # List one card's statements
@@ -200,6 +204,7 @@ snowball/
 │   ├── components/
 │   │   ├── app-header.tsx               # Navigation and account link
 │   │   ├── auth-form.tsx                # Shared sign-in form and Google button
+│   │   ├── balance-change.tsx           # Balance change label, time-frame and unit picker
 │   │   ├── cards.tsx                    # Card list, card detail, access prompts, statements
 │   │   ├── connections-provider.tsx     # Shared connections, Plaid Link (and OAuth resume), status messages
 │   │   ├── dashboard.tsx                # Overview: total, plan summary, next payment
@@ -211,6 +216,9 @@ snowball/
 │   └── lib/
 │       ├── auth.ts                      # Current user, redirect safety, auth error messages
 │       ├── auth.test.cjs                # Auth helper tests
+│       ├── balance-history.ts           # Rebuilt balances, time frames, and balance changes
+│       ├── balance-history.test.cjs     # Worked rebuild, time-frame, and change tests
+│       ├── balance-history-api.test.cjs # Recording, rebuilding, history API, and disconnect tests
 │       ├── card-facts.ts                # When a card needs its statement; a bank's missing access
 │       ├── card-facts.test.cjs          # Needs-statement and missing-access rule tests
 │       ├── derived-apr.ts               # Derived APRs from recent interest charges
@@ -230,7 +238,7 @@ snowball/
 │       ├── payoff-plan.test.cjs         # Calculator and ranking tests
 │       ├── payoff-plan-api.test.cjs     # API, sign-in requirement, and user isolation tests
 │       ├── connections-api.test.cjs     # Connect, refresh, automatic refresh, disconnect, and failure-handling tests
-│       ├── store.ts                     # Account data in Postgres: connections, payoff plan, account lock
+│       ├── store.ts                     # Account data in Postgres: connections, balance history, payoff plan, account lock
 │       ├── store.test.cjs               # Account lock, encryption-at-rest, saved access, and migration tests
 │       ├── test-db.cjs                  # Test helper: PGlite with the real migrations
 │       ├── supabase/server.ts           # Server-only Supabase client
@@ -262,7 +270,7 @@ Before each commit, review this README and update it when changes affect feature
 
 ### Review and verification
 
-Automated tests cover origin validation, payoff calculations (hand-worked daily-interest examples, due-day timing, rate balances, the issuer payment rule, and promo and missing-APR holds), interest rounding, minimums, Avalanche allocations, grace periods and trailing interest, derived APRs (statement-anchored worked cycles, the statement-balance check, skipped disagreeing cycles, cycles without a real start, the history window, keep-on-no-interest, and the cross-check), statement activity, 730-day transaction history requests, saving derived APRs only with transaction access, input validation and ordering, signed-in-only, user-isolated plan and connection API behavior, connect/refresh/disconnect failure handling, automatic refresh (the 12-hour due-for-refresh rule, no Plaid calls when nothing is due, refreshing every bank once one is due, failed attempts waiting 12 hours, and the Refresh button ignoring it), the per-user account lock, Production-only public tokens, the OAuth redirect URI, link tokens that ask for everything at once and update-mode tokens for only what's missing, saved access, statement listing and PDF streaming (owner only, never cached), the needs-statement rule, the Sandbox cleanup migration, sign-in redirect safety and error messages, overview totals and next-payment selection, display formatting, and access-token encryption (tampering, wrong keys, and tokens moved between users are rejected; tokens are encrypted at rest). There are no automated React component tests; check UI behavior, HTTPS, and the OAuth return in a browser walkthrough. API tests fake Plaid and Supabase sign-in, and run Snowball's real migration and queries against PGlite (in-memory Postgres); they don't contact Plaid, Supabase, or your database. Developer review remains required.
+Automated tests cover origin validation, payoff calculations (hand-worked daily-interest examples, due-day timing, rate balances, the issuer payment rule, and promo and missing-APR holds), interest rounding, minimums, Avalanche allocations, grace periods and trailing interest, derived APRs (statement-anchored worked cycles, the statement-balance check, skipped disagreeing cycles, cycles without a real start, the history window, keep-on-no-interest, and the cross-check), statement activity, 730-day transaction history requests, saving derived APRs only with transaction access, input validation and ordering, signed-in-only, user-isolated plan and connection API behavior, connect/refresh/disconnect failure handling, balance history (worked rebuilds from transactions, pending and short-history handling, time frames with month clamping, the recorded-day tolerance, totals over cards with history, $0 baselines, recorded days winning over rebuilt ones, owner-only reads, row-level security, and deletion on disconnect), automatic refresh (the 12-hour due-for-refresh rule, no Plaid calls when nothing is due, refreshing every bank once one is due, failed attempts waiting 12 hours, and the Refresh button ignoring it), the per-user account lock, Production-only public tokens, the OAuth redirect URI, link tokens that ask for everything at once and update-mode tokens for only what's missing, saved access, statement listing and PDF streaming (owner only, never cached), the needs-statement rule, the Sandbox cleanup migration, sign-in redirect safety and error messages, overview totals and next-payment selection, display formatting, and access-token encryption (tampering, wrong keys, and tokens moved between users are rejected; tokens are encrypted at rest). There are no automated React component tests; check UI behavior, HTTPS, and the OAuth return in a browser walkthrough. API tests fake Plaid and Supabase sign-in, and run Snowball's real migration and queries against PGlite (in-memory Postgres); they don't contact Plaid, Supabase, or your database. Developer review remains required.
 
 Available checks, subject to the approval workflow:
 

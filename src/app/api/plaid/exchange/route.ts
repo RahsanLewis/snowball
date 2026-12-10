@@ -1,8 +1,8 @@
 import { requireUser } from "@/lib/auth";
 import { assertSameOrigin, errorMessage, failure, json, readBody, RequestError } from "@/lib/http";
-import { addDerivedAprs } from "@/lib/derived-apr";
+import { addDerivedAprs, type CardTransaction } from "@/lib/derived-apr";
 import { fetchAccess, fetchCards, fetchTransactions, plaid } from "@/lib/plaid";
-import { addConnection, listConnections, markConnectionError, saveAccess, saveCards, withAccountLock } from "@/lib/store";
+import { addConnection, listConnections, markConnectionError, saveAccess, saveBalanceHistory, saveCards, withAccountLock } from "@/lib/store";
 
 export const runtime = "nodejs";
 
@@ -30,8 +30,16 @@ export async function POST(request: Request) {
       try { const access = await fetchAccess(data.access_token); allowed = access.allowed; await saveAccess(user.id, data.item_id, access); } catch {}
       try {
         const fetched = await fetchCards(data.access_token);
-        const cards = await addDerivedAprs(fetched.cards, allowed, [], (accountIds, from, to) => fetchTransactions(data.access_token, accountIds, from, to));
+        // The transactions read for derived APRs also rebuild balance history.
+        const read: { transactions?: CardTransaction[]; from?: string } = {};
+        const cards = await addDerivedAprs(fetched.cards, allowed, [], async (accountIds, from, to) => {
+          read.from = from;
+          return read.transactions = await fetchTransactions(data.access_token, accountIds, from, to);
+        });
         await saveCards(user.id, data.item_id, { ...fetched, cards });
+        // Balance history is secondary: if saving it fails, the connection is still saved and the next refresh fills it in.
+        try { await saveBalanceHistory(user.id, data.item_id, { cards, fetchedAt: fetched.fetchedAt, transactions: read.transactions ?? null, from: read.from ?? fetched.fetchedAt }); }
+        catch {}
       } catch (error) { await markConnectionError(user.id, data.item_id, errorMessage(error)); }
       return json({ connections: await listConnections(user.id) });
     });

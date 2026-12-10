@@ -1,7 +1,8 @@
 import "server-only";
-import { and, asc, eq, lt } from "drizzle-orm";
+import { and, asc, eq, lt, sql } from "drizzle-orm";
 import { db } from "@/db/client";
-import { accountLocks, payoffPlans, plaidItems } from "@/db/schema";
+import { accountLocks, balanceHistory, payoffPlans, plaidItems } from "@/db/schema";
+import { cents, rebuildBalances, utcDay, type HistoryDay } from "@/lib/balance-history";
 import { decryptSecret, encryptSecret } from "@/lib/crypto";
 import type { Card, Connection, PayoffPlan } from "@/lib/types";
 
@@ -50,6 +51,43 @@ export async function saveAccess(userId: string, connectionId: string, access: {
 export async function markConnectionError(userId: string, connectionId: string, error: string) {
   await db().update(plaidItems).set({ error })
     .where(and(eq(plaidItems.userId, userId), eq(plaidItems.plaidItemId, connectionId)));
+}
+
+// Saves a connection's balance history after a successful fetch: each card's balance as recorded
+// on the fetch day, and, when its transactions were read, the earlier days rebuilt from them.
+// A recorded day is never replaced by a rebuilt one.
+export async function saveBalanceHistory(userId: string, connectionId: string, fetched: {
+  cards: Card[]; fetchedAt: string; transactions: { accountId: string; date: string; amount: number; pending: boolean }[] | null; from: string;
+}) {
+  const today = utcDay(new Date(fetched.fetchedAt));
+  const withBalance = fetched.cards.filter((card) => card.balance !== null && Number.isFinite(card.balance));
+  const recorded = withBalance.map((card) => ({ userId, plaidItemId: connectionId, cardId: card.id, day: today, balanceCents: cents(card.balance!), source: "recorded" as const }));
+  if (recorded.length) {
+    await db().insert(balanceHistory).values(recorded).onConflictDoUpdate({
+      target: [balanceHistory.plaidItemId, balanceHistory.cardId, balanceHistory.day],
+      set: { balanceCents: sql`excluded.balance_cents`, source: sql`excluded.source` },
+    });
+  }
+  if (!fetched.transactions) return;
+  const transactions = fetched.transactions;
+  const rebuilt = withBalance.flatMap((card) => rebuildBalances(cents(card.balance!), transactions.filter((transaction) => transaction.accountId === card.id), fetched.from, today)
+    .map((entry) => ({ userId, plaidItemId: connectionId, cardId: card.id, day: entry.day, balanceCents: entry.cents, source: "rebuilt" as const })));
+  for (let start = 0; start < rebuilt.length; start += 1000) {
+    await db().insert(balanceHistory).values(rebuilt.slice(start, start + 1000)).onConflictDoUpdate({
+      target: [balanceHistory.plaidItemId, balanceHistory.cardId, balanceHistory.day],
+      set: { balanceCents: sql`excluded.balance_cents` },
+      setWhere: eq(balanceHistory.source, "rebuilt"),
+    });
+  }
+}
+
+// Every saved day of this person's balance history.
+export async function listBalanceHistory(userId: string): Promise<HistoryDay[]> {
+  const rows = await db().select({
+    connectionId: balanceHistory.plaidItemId, cardId: balanceHistory.cardId, day: balanceHistory.day,
+    cents: balanceHistory.balanceCents, source: balanceHistory.source,
+  }).from(balanceHistory).where(eq(balanceHistory.userId, userId)).orderBy(asc(balanceHistory.day));
+  return rows;
 }
 
 export async function removeConnection(userId: string, connectionId: string) {

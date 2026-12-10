@@ -5,6 +5,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { usePlaidLink } from "react-plaid-link";
 import type { PlaidLinkOnSuccessMetadata } from "react-plaid-link";
 import { missingAccess } from "@/lib/card-facts";
+import type { BalanceChanges } from "@/lib/balance-history";
 import { anyDueForRefresh } from "@/lib/refresh";
 import type { Connection, DashboardData } from "@/lib/types";
 
@@ -76,6 +77,8 @@ const AUTO_REFRESH_BUSY = "Updating card details";
 type Message = { text: string; path: string };
 type Connections = {
   data: DashboardData;
+  // Balance changes for the current connections; null until loaded or when they can't be.
+  changes: BalanceChanges | null;
   loading: boolean;
   busy: string | null;
   message: Message | null;
@@ -98,6 +101,7 @@ export function useConnections(): Connections {
 // Loads connections only for a signed-in user, and clears them on sign-out.
 export function ConnectionsProvider({ enabled, children }: { enabled: boolean; children: ReactNode }) {
   const [data, setData] = useState<DashboardData>({ connections: [] });
+  const [changes, setChanges] = useState<BalanceChanges | null>(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState<string | null>(null);
   const [message, setMessage] = useState<Message | null>(null);
@@ -171,6 +175,16 @@ export function ConnectionsProvider({ enabled, children }: { enabled: boolean; c
       .finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
   }, [enabled, refreshIfDue]);
+
+  // Balance changes follow the connections: reloaded after every load, refresh, link, or disconnect.
+  // Failing to load them only hides them.
+  useEffect(() => {
+    setChanges(null);
+    if (!enabled || loading || !data.connections.length) return;
+    let active = true;
+    api<BalanceChanges>("/api/balance-history").then((result) => { if (active) setChanges(result); }).catch(() => {});
+    return () => { active = false; };
+  }, [enabled, loading, data]);
 
   // Coming back to a tab left open (for example overnight) checks again.
   useEffect(() => {
@@ -264,7 +278,7 @@ export function ConnectionsProvider({ enabled, children }: { enabled: boolean; c
   }
 
   const value: Connections = {
-    data, loading, busy, message, error, disabled: loading || busy !== null,
+    data, changes, loading, busy, message, error, disabled: loading || busy !== null,
     connect, updateAllBanks, refresh: () => update("POST"), disconnect: (id) => update("DELETE", id),
   };
   return <ConnectionsContext.Provider value={value}>

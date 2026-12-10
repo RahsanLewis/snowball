@@ -11,6 +11,7 @@
   --accent-text: #ffffff;
   --danger: #c62828;
   --danger-soft: #fdecec;
+  --good: #1f7a3a;
   --radius: 0.95rem;
   --radius-sm: 0.55rem;
   --column: 1200px;
@@ -32,6 +33,7 @@
     --accent-text: #0f0f10;
     --danger: #ff7b7b;
     --danger-soft: #3a1c1c;
+    --good: #5fd38a;
   }
 }
 
@@ -215,6 +217,30 @@ a.row:hover { background: var(--surface); }
 .empty h1 { font-size: 1.6rem; margin-bottom: 0.55rem; }
 .empty p { margin-bottom: 1.6rem; }
 .empty-inline { display: flex; flex-direction: column; align-items: flex-start; gap: 1.05rem; }
+
+/* Rows whose link covers the whole row, so other buttons can sit on top of it. */
+.linked-row { position: relative; margin: 0 -0.8rem; padding-inline: 0.8rem; border-radius: var(--radius-sm); }
+.linked-row:hover { background: var(--surface); }
+.row-link { color: inherit; text-decoration: none; }
+.row-link::after { content: ""; position: absolute; inset: 0; border-radius: inherit; }
+.row-link:focus-visible { outline: none; }
+.row-link:focus-visible::after { outline: 2px solid var(--accent); outline-offset: -2px; }
+
+/* Balance change: going down is good (green), going up is bad (red). */
+.balance-change { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 0.2rem 0.5rem; }
+.linked-row .balance-change { position: relative; z-index: 1; justify-content: flex-end; }
+.change-button { background: none; border: 0; padding: 0.15rem 0; font: inherit; font-size: 0.87rem; font-weight: 550; font-variant-numeric: tabular-nums; color: var(--muted); cursor: pointer; text-align: inherit; }
+.change-button:hover { text-decoration: underline; text-underline-offset: 0.2em; }
+.change-down { color: var(--good); }
+.change-up { color: var(--danger); }
+.change-note { font-size: 0.8rem; }
+.change-pop { display: none; }
+.change-pop:popover-open { display: flex; flex-direction: column; gap: 0.6rem; }
+.change-group { display: flex; flex-wrap: wrap; gap: 0.3rem; }
+.chip { min-width: 2.4rem; padding: 0.35rem 0.6rem; border: 1px solid var(--line); border-radius: var(--radius-sm); background: transparent; color: var(--text); font: inherit; font-size: 0.87rem; font-weight: 550; cursor: pointer; }
+.chip:hover:not(:disabled) { border-color: var(--muted); }
+.chip[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
+.chip:disabled { opacity: 0.4; cursor: not-allowed; }
 
 /* Info pop-ups (native popover). Without anchor support they open centered. */
 .info-tip {
