@@ -56,6 +56,18 @@ _Avoid_: Residual interest, leftover interest
 An APR Snowball worked out from the interest a card was actually charged over recent billing cycles, rather than one the institution reported.
 _Avoid_: Estimated APR, calculated APR, effective rate
 
+**Refresh**:
+Reading a person's connections again from their institutions through Plaid, updating every connection's cards and access at once. A refresh can partly fail: a connection that couldn't be read keeps its earlier cards.
+_Avoid_: Sync, reload, update (that is giving more access)
+
+**Automatic refresh**:
+A refresh Snowball starts on its own when the person opens the app or returns to it and a connection is due for refresh, instead of waiting for them to ask.
+_Avoid_: Background sync, auto-update, polling
+
+**Due for refresh**:
+A connection whose last refresh attempt, successful or not, was more than 12 hours ago.
+_Avoid_: Stale, out of date (that is a payoff plan)
+
 **Session**:
 A person's signed-in state with Snowball, from sign-in until sign-out or expiry.
 _Avoid_: Using it for saved account data
