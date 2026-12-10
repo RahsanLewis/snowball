@@ -23,7 +23,7 @@ export default function AboutPage() {
 
     <h2 id="data">Your card data</h2>
     <p>Balances, APRs, minimum payments, and due dates come from Plaid. Details an institution doesn’t provide are shown as “Not provided.” The total owed includes only USD balances.</p>
-    <p>Refreshing fetches the details Plaid currently has, which may not be a live bank update. If a refresh fails, Snowball keeps showing the previously fetched details and says so. Each card page shows when its details were last fetched.</p>
+    <p>Refreshing fetches the details Plaid currently has, which may not be a live bank update. When you open Snowball or come back to it and a bank hasn’t been refreshed for more than 12 hours, Snowball refreshes all your banks on its own while showing the saved details. A failed attempt counts too, so it waits another 12 hours before trying again; select Refresh on the Cards page to try sooner. If a refresh fails, Snowball keeps showing the previously fetched details and says so. Each card page shows when its details were last fetched.</p>
     <p>A saved plan is flagged for recalculation when card details or the calendar month change.</p>
 
     <h2 id="connections">Bank connections</h2>

@@ -5,7 +5,8 @@ import { usePathname, useRouter } from "next/navigation";
 import { usePlaidLink } from "react-plaid-link";
 import type { PlaidLinkOnSuccessMetadata } from "react-plaid-link";
 import { missingAccess } from "@/lib/card-facts";
-import type { DashboardData } from "@/lib/types";
+import { anyDueForRefresh } from "@/lib/refresh";
+import type { Connection, DashboardData } from "@/lib/types";
 
 async function api<T>(path: string, method = "GET", body?: unknown): Promise<T> {
   const response = await fetch(path, {
@@ -13,7 +14,7 @@ async function api<T>(path: string, method = "GET", body?: unknown): Promise<T> 
     ...(body === undefined ? {} : { headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }),
   });
   const data = await response.json();
-  if (!response.ok) throw new Error(data.error ?? "Something went wrong. Please try again.");
+  if (!response.ok) throw Object.assign(new Error(data.error ?? "Something went wrong. Please try again."), { status: response.status });
   return data as T;
 }
 
@@ -69,6 +70,8 @@ function LinkFlow({ token, receivedRedirectUri, onSuccess, onExit }: {
   return null;
 }
 
+const AUTO_REFRESH_BUSY = "Updating card details";
+
 // A success message belongs to one page, so it disappears when the user navigates away.
 type Message = { text: string; path: string };
 type Connections = {
@@ -104,6 +107,15 @@ export function ConnectionsProvider({ enabled, children }: { enabled: boolean; c
   const router = useRouter();
   const path = useRef(pathname);
   useEffect(() => { path.current = pathname; }, [pathname]);
+  // Latest values for the automatic refresh, which also runs from a visibility listener.
+  const connectionsRef = useRef<Connection[]>([]);
+  const busyRef = useRef<string | null>(null);
+  const loadingRef = useRef(true);
+  // Bumped on sign-in and sign-out, so a refresh that finishes afterwards doesn't show the wrong person's data.
+  const generation = useRef(0);
+  useEffect(() => { connectionsRef.current = data.connections; }, [data]);
+  useEffect(() => { busyRef.current = busy; }, [busy]);
+  useEffect(() => { loadingRef.current = loading; }, [loading]);
 
   const linkRef = useRef<LinkSession | null>(null);
   const startLink = useCallback((session: LinkSession) => { linkRef.current = session; saveLinkSession(session); setLink(session); }, []);
@@ -122,16 +134,53 @@ export function ConnectionsProvider({ enabled, children }: { enabled: boolean; c
     if (session) { setBusy("Finishing with your bank"); startLink({ ...session, receivedRedirectUri: window.location.href }); }
   }, [enabled, pathname, startLink]);
 
+  // Automatic refresh: when a connection is due for refresh, refresh them all in the background
+  // while the saved cards stay on screen. Skipped while another action or a Link flow is running;
+  // the server checks again, and a busy account is simply tried at the next opportunity.
+  const refreshIfDue = useCallback(async (connections: Connection[]) => {
+    if (!anyDueForRefresh(connections) || busyRef.current || linkRef.current || path.current === OAUTH_PATH) return;
+    const started = generation.current;
+    busyRef.current = AUTO_REFRESH_BUSY; setBusy(AUTO_REFRESH_BUSY);
+    try {
+      const result = await api<DashboardData & { refreshed: boolean }>("/api/connections", "POST", { automatic: true });
+      if (started !== generation.current) return;
+      setData({ connections: result.connections });
+      if (result.refreshed && result.connections.some((item) => item.error)) setMessage({ text: "Some details couldn’t refresh.", path: path.current });
+    } catch (error) {
+      if (started !== generation.current || (error as { status?: number }).status === 409) return;
+      setError("Couldn’t update your card details automatically. Select Refresh on the Cards page to try again.");
+    } finally {
+      // Clear only this refresh's status, even after a sign-out, so the buttons don't stay disabled.
+      if (busyRef.current === AUTO_REFRESH_BUSY) { busyRef.current = null; setBusy(null); }
+    }
+  }, []);
+
   useEffect(() => {
+    generation.current++;
     setData({ connections: [] }); setError(""); setMessage(null);
     if (!enabled) { setLoading(false); return; }
     let active = true;
     setLoading(true);
-    api<DashboardData>("/api/connections").then((data) => { if (active) setData(data); })
+    api<DashboardData>("/api/connections").then((data) => {
+      if (!active) return;
+      setData(data);
+      setLoading(false); loadingRef.current = false;
+      void refreshIfDue(data.connections);
+    })
       .catch(() => { if (active) setError("Couldn’t load your connections. Reload this page to try again."); })
       .finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
-  }, [enabled]);
+  }, [enabled, refreshIfDue]);
+
+  // Coming back to a tab left open (for example overnight) checks again.
+  useEffect(() => {
+    if (!enabled) return;
+    const onVisible = () => {
+      if (document.visibilityState === "visible" && !loadingRef.current) void refreshIfDue(connectionsRef.current);
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => document.removeEventListener("visibilitychange", onVisible);
+  }, [enabled, refreshIfDue]);
 
   // Opens Link for the next bank in "Update all banks", or reports the result when none are left.
   // A bank that can't be opened is skipped, so one failure doesn't stop the rest.
