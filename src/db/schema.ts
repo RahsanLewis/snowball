@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { index, jsonb, pgTable, text, timestamp, uuid } from "drizzle-orm/pg-core";
+import { bigint, date, index, jsonb, pgTable, primaryKey, text, timestamp, uuid } from "drizzle-orm/pg-core";
 import { authUsers } from "drizzle-orm/supabase";
 import type { Card, PayoffPlan } from "../lib/types";
 
@@ -25,6 +25,20 @@ export const plaidItems = pgTable("plaid_items", {
   offered: text("offered").array().notNull().default(sql`'{}'::text[]`),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 }, (table) => [index("plaid_items_user_id_idx").on(table.userId)]).enableRLS();
+
+// Each card's balance at the end of a day, in cents. "recorded" days were fetched from Plaid on that
+// day; "rebuilt" days were worked out from the card's transactions. Removed with its connection.
+export const balanceHistory = pgTable("balance_history", {
+  userId: uuid("user_id").notNull().references(() => authUsers.id, { onDelete: "cascade" }),
+  plaidItemId: text("plaid_item_id").notNull().references(() => plaidItems.plaidItemId, { onDelete: "cascade" }),
+  cardId: text("card_id").notNull(),
+  day: date("day", { mode: "string" }).notNull(),
+  balanceCents: bigint("balance_cents", { mode: "number" }).notNull(),
+  source: text("source", { enum: ["recorded", "rebuilt"] }).notNull(),
+}, (table) => [
+  primaryKey({ columns: [table.plaidItemId, table.cardId, table.day] }),
+  index("balance_history_user_id_idx").on(table.userId),
+]).enableRLS();
 
 export const payoffPlans = pgTable("payoff_plans", {
   userId: uuid("user_id").primaryKey().references(() => authUsers.id, { onDelete: "cascade" }),
