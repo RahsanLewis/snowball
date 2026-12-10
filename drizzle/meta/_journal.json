@@ -29,6 +29,13 @@
       "when": 1795925102852,
       "tag": "0003_connection_offered",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1796877796212,
+      "tag": "0004_connection_refresh_attempt",
+      "breakpoints": true
     }
   ]
 }

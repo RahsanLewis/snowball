@@ -16,6 +16,8 @@ export const plaidItems = pgTable("plaid_items", {
   accessTokenCiphertext: text("access_token_ciphertext").notNull(),
   cards: jsonb("cards").$type<Card[]>().notNull().default(sql`'[]'::jsonb`),
   fetchedAt: timestamp("fetched_at", { withTimezone: true }),
+  // When Snowball last tried to refresh this connection (or linked it), whether or not it worked.
+  refreshAttemptedAt: timestamp("refresh_attempted_at", { withTimezone: true }),
   error: text("error"),
   // Plaid products this person has allowed for the connection (card details, transactions, statements).
   access: text("access").array().notNull().default(sql`'{}'::text[]`),

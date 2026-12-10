@@ -13,7 +13,7 @@ const tokenContext = (userId: string, connectionId: string) => `${userId}:${conn
 
 export async function addConnection(userId: string, connection: { id: string; institution: string; accessToken: string }) {
   await db().insert(plaidItems).values({
-    userId, plaidItemId: connection.id, institution: connection.institution,
+    userId, plaidItemId: connection.id, institution: connection.institution, refreshAttemptedAt: new Date(),
     accessTokenCiphertext: encryptSecret(connection.accessToken, tokenContext(userId, connection.id)),
   });
 }
@@ -23,9 +23,15 @@ export async function addConnection(userId: string, connection: { id: string; in
 export async function listConnections(userId: string): Promise<Connection[]> {
   const rows = await db().select({
     id: plaidItems.plaidItemId, institution: plaidItems.institution, cards: plaidItems.cards,
-    fetchedAt: plaidItems.fetchedAt, error: plaidItems.error, access: plaidItems.access, offered: plaidItems.offered,
+    fetchedAt: plaidItems.fetchedAt, refreshAttemptedAt: plaidItems.refreshAttemptedAt, error: plaidItems.error, access: plaidItems.access, offered: plaidItems.offered,
   }).from(plaidItems).where(eq(plaidItems.userId, userId)).orderBy(asc(plaidItems.createdAt), asc(plaidItems.plaidItemId));
-  return rows.map((row) => ({ ...row, fetchedAt: row.fetchedAt?.toISOString() ?? null }));
+  return rows.map((row) => ({ ...row, fetchedAt: row.fetchedAt?.toISOString() ?? null, refreshAttemptedAt: row.refreshAttemptedAt?.toISOString() ?? null }));
+}
+
+// Records that a refresh of all this person's connections has started, so a failed one still
+// waits before the next automatic refresh.
+export async function markRefreshAttempted(userId: string, at = new Date()) {
+  await db().update(plaidItems).set({ refreshAttemptedAt: at }).where(eq(plaidItems.userId, userId));
 }
 
 export async function saveCards(userId: string, connectionId: string, fetched: { cards: Card[]; fetchedAt: string }) {

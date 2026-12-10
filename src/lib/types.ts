@@ -36,6 +36,8 @@ export type Connection = {
   institution: string;
   cards: Card[];
   fetchedAt: string | null;
+  // When Snowball last tried to refresh this connection, successful or not. Null before the first attempt is recorded.
+  refreshAttemptedAt: string | null;
   error: string | null;
   // Plaid products allowed for this connection, such as "liabilities", "transactions", "statements".
   access: string[];
