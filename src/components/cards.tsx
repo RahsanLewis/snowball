@@ -28,8 +28,7 @@ function graceLabel(card: Card): string | null {
 function derivedSource(card: Card): string | null {
   const derived = card.derivedApr;
   if (!derived) return null;
-  const skipped = derived.skippedCycles ? ` ${derived.skippedCycles} cycle${derived.skippedCycles === 1 ? "" : "s"} in between disagreed and ${derived.skippedCycles === 1 ? "was" : "were"} skipped.` : "";
-  return `Worked out from the interest charged in the cycles closing ${derived.cycleEnds.map(dueDate).join(" and ")}, checked against the statement balance.${skipped}`;
+  return `Worked out from the interest charged in the back-to-back cycles closing ${derived.cycleEnds.map(dueDate).join(" and ")}, which gave the same rate, after checking the transactions against the latest statement balance.`;
 }
 
 const accessNames: Record<string, string> = { liabilities: "card details", transactions: "transactions", statements: "statements" };
@@ -128,6 +127,9 @@ export function CardDetail() {
       <div><dt>Last fetched</dt><dd>{connection.fetchedAt ? new Date(connection.fetchedAt).toLocaleString() : "Not yet"}</dd></div>
     </dl>
     {derivedSource(card) && <p className="muted">{derivedSource(card)}</p>}
+    {card.derivedApr?.newerCycleDisagrees && <p className="notice">
+      Your latest statement suggests a different rate; we’ll update it once the next statement confirms it.
+    </p>}
     {card.aprs.length > 0 && card.derivedApr?.matchesPlaid === false && <p className="notice">
       The interest {connection.institution} charged recently works out to {card.derivedApr.percentage.toLocaleString("en-US")}% APR, which doesn’t match the APR it reports. Plans use the reported APR.
     </p>}
