@@ -53,7 +53,7 @@ Interest charged on a statement after a carried balance is paid in full, coverin
 _Avoid_: Residual interest, leftover interest
 
 **Derived APR**:
-An APR Snowball worked out from the interest a card was actually charged over recent billing cycles, rather than one the institution reported.
+An APR Snowball worked out from the interest a card was actually charged over recent billing cycles, rather than one the institution reported. It counts only when two back-to-back billing cycles give the same rate; when a newer cycle gives a different rate, the last confirmed one stays until the new rate is confirmed the same way, since a card's APR can change over time.
 _Avoid_: Estimated APR, calculated APR, effective rate
 
 **Refresh**:
