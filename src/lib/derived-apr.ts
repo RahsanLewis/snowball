@@ -7,7 +7,7 @@ export type CardTransaction = { accountId: string; date: string; amount: number;
 // Plaid's category for interest charged on a card balance.
 export const INTEREST_CATEGORY = "BANK_FEES_INTEREST_CHARGE";
 // How far apart, in APR points, two cycles (or a derived and a reported APR) may be and still agree.
-export const AGREEMENT = 0.25;
+export const AGREEMENT = 0.03;
 // Days of transactions read: everything Plaid can hold for a new connection (about 24 months).
 export const HISTORY_DAYS = 730;
 // Interest can post a few days after a statement closes (Capital One: 1 day).
@@ -44,27 +44,53 @@ function solveApr(balances: number[], charged: number): number | null {
 
 type Statement = { balance: number | null; statement?: { closedOn: string | null; balance: number | null } | null };
 export type Derivation =
-  | { kind: "derived"; percentage: number; cycleEnds: string[]; skippedCycles: number }
+  | { kind: "derived"; percentage: number; cycleEnds: string[]; newerCycleDisagrees: boolean }
+  // No two back-to-back cycles agree. newest: the newest cycle's APR under each timing that could
+  // work it out, to tell whether it disagrees with an APR confirmed earlier.
+  | { kind: "unconfirmed"; newest: number[] }
   // The newest statement charged no interest, so there is nothing to verify against.
   | { kind: "no-interest" };
+
+// When a purchase starts accruing interest: on its own date, or from the next day (Capital One).
+// Payments and credits always count on their own date.
+const TIMINGS = ["same-day", "next-day"] as const;
+
+// True when the newest cycle's APR, under every timing that works it out, differs from percentage.
+const newestDisagrees = (newest: number[], percentage: number) => newest.length > 0 && newest.every((rate) => Math.abs(rate - percentage) > AGREEMENT);
+
+// Of the agreeing pairs found under each timing (cycle 0 is the newest), the one to use: the newest
+// pair; if the timings confirm different APRs from the same cycles, the one matching the reported
+// APR; null when none matches or nothing is reported.
+export function confirmedPair(pairs: { cycle: number; percentage: number }[], reported: number | null) {
+  if (!pairs.length) return null;
+  const nearest = Math.min(...pairs.map((pair) => pair.cycle));
+  const candidates = pairs.filter((pair) => pair.cycle === nearest);
+  if (candidates.every((pair) => Math.abs(pair.percentage - candidates[0].percentage) <= AGREEMENT)) return candidates[0];
+  const matching = reported === null ? [] : candidates.filter((pair) => Math.abs(pair.percentage - reported) <= AGREEMENT);
+  return matching.length === 1 ? matching[0] : null;
+}
 
 // Works out a card's APR from interest charged in its billing cycles, anchored on the institution's
 // own latest statement. The newest cycle closes on the statement date; its interest is the charge
 // posted within a few days after, and that gap places earlier closes from earlier interest charges.
-// Each day's balance is rebuilt backward from the current balance through the posted transactions.
-// The newest cycle counts only if its rebuilt closing balance plus its interest equals the statement
-// balance; an earlier cycle, nearest first, must then give the same APR within AGREEMENT. Cycles
-// whose start isn't a real close (a cycle without interest lies between) or that disagree are
-// skipped. Null when nothing can be verified and confirmed.
-export function deriveApr(card: Statement, transactions: CardTransaction[], from: string): Derivation | null {
+// Each day's balance is rebuilt backward from the current balance through the posted transactions,
+// and only if the newest cycle's rebuilt closing balance plus its interest equals the statement
+// balance. An APR counts only when two back-to-back cycles agree within AGREEMENT; the newest such
+// pair wins, since rates change over time. Each cycle is worked out with purchases accruing from
+// their own date and from the next day; when both timings confirm different APRs from the same
+// cycles, the one matching the reported APR wins, and with no match it stays unconfirmed. Null when
+// the newest cycle can't be verified.
+export function deriveApr(card: Statement, transactions: CardTransaction[], from: string, reported: number | null = null): Derivation | null {
   const closedOn = card.statement?.closedOn;
   const statementBalance = card.statement?.balance;
   if (card.balance === null || !closedOn || statementBalance === null || statementBalance === undefined) return null;
   const posted = transactions.filter((transaction) => !transaction.pending && Number.isFinite(transaction.amount) && /^\d{4}-\d{2}-\d{2}$/.test(transaction.date));
   const charges = new Map<number, number>();
-  for (const transaction of posted.filter(isInterestCharge)) {
-    const day = toDay(transaction.date);
-    charges.set(day, (charges.get(day) ?? 0) + Math.round(transaction.amount * 100));
+  const purchases = new Map<number, number>();
+  for (const transaction of posted) {
+    const day = toDay(transaction.date), cents = Math.round(transaction.amount * 100);
+    if (isInterestCharge(transaction)) charges.set(day, (charges.get(day) ?? 0) + cents);
+    else if (cents > 0) purchases.set(day, (purchases.get(day) ?? 0) + cents);
   }
   const newest = toDay(closedOn);
   const posting = [...charges.keys()].filter((day) => day >= newest && day <= newest + MAX_POSTING_GAP).sort((a, b) => a - b)[0];
@@ -79,24 +105,33 @@ export function deriveApr(card: Statement, transactions: CardTransaction[], from
 
   // Closing dates, newest first: the statement's, then one per earlier interest charge.
   const closes = [newest, ...[...charges.keys()].filter((day) => day < posting && day - gap >= toDay(from)).map((day) => day - gap).sort((a, b) => b - a)];
-  const rate = (cycle: number): number | null => {
+  const rate = (cycle: number, timing: typeof TIMINGS[number]): number | null => {
     const start = closes[cycle + 1], end = closes[cycle];
     if (start === undefined || end - start < CYCLE_DAYS.min || end - start > CYCLE_DAYS.max) return null;
     const charged = charges.get(end + gap)!;
     const balances = [];
-    // With no gap, the cycle's own interest posts on its last day and isn't part of that balance.
-    for (let day = start + 1; day <= end; day++) balances.push(balanceAt(day) - (gap === 0 && day === end ? charged : 0));
+    for (let day = start + 1; day <= end; day++) {
+      // With no gap, the cycle's own interest posts on its last day and isn't part of that balance.
+      const ownInterest = gap === 0 && day === end ? charged : 0;
+      const notYetAccruing = timing === "next-day" ? purchases.get(day) ?? 0 : 0;
+      balances.push(balanceAt(day) - ownInterest - notYetAccruing);
+    }
     return solveApr(balances, charged);
   };
-  const anchor = rate(0);
-  if (anchor === null) return null;
-  for (let cycle = 1; cycle < closes.length - 1; cycle++) {
-    const confirming = rate(cycle);
-    if (confirming !== null && Math.abs(confirming - anchor) <= AGREEMENT) {
-      return { kind: "derived", percentage: Math.round(anchor * 100) / 100, cycleEnds: [toDate(newest), toDate(closes[cycle])], skippedCycles: cycle - 1 };
+
+  const newestRates = TIMINGS.map((timing) => rate(0, timing)).filter((value): value is number => value !== null);
+  // Per timing, the newest pair of back-to-back cycles that agree.
+  const pairs = TIMINGS.flatMap((timing) => {
+    for (let cycle = 0; cycle < closes.length - 2; cycle++) {
+      const newer = rate(cycle, timing), older = rate(cycle + 1, timing);
+      if (newer !== null && older !== null && Math.abs(newer - older) <= AGREEMENT) return [{ cycle, percentage: Math.round(newer * 100) / 100 }];
     }
-  }
-  return null;
+    return [];
+  });
+  const chosen = confirmedPair(pairs, reported);
+  if (!chosen) return { kind: "unconfirmed", newest: newestRates };
+  const { cycle, percentage } = chosen;
+  return { kind: "derived", percentage, cycleEnds: [toDate(closes[cycle]), toDate(closes[cycle + 1])], newerCycleDisagrees: newestDisagrees(newestRates, percentage) };
 }
 
 // What the latest statement's transactions show: payments and credits posted since it closed, and
@@ -117,7 +152,8 @@ function reportedApr(card: Card): number | null {
 // Adds what transactions show to each card, for connections whose person allowed transactions:
 // its derived APR, and its latest statement's payments and interest. If reading transactions
 // fails, each card keeps what it had before (statement activity only while the statement is the
-// same); if the newest statement charged no interest, the earlier derived APR is kept.
+// same). If the newest statement charged no interest, the earlier derived APR is kept; if no two
+// back-to-back cycles confirm a new one, it's kept too, noting when the newest cycle disagrees.
 export async function addDerivedAprs(
   cards: Card[], allowed: string[], previous: Card[],
   fetchTransactions: (accountIds: string[], from: string, to: string) => Promise<CardTransaction[]>,
@@ -140,11 +176,17 @@ export async function addDerivedAprs(
   return cards.map((card) => {
     const own = transactions.filter((transaction) => transaction.accountId === card.id);
     const statement = card.statement?.closedOn ? { ...card.statement, ...statementActivity(card.statement.closedOn, own) } : card.statement;
-    const derived = deriveApr(card, own, from);
-    if (derived?.kind === "no-interest") return { ...card, statement, derivedApr: earlier(card)?.derivedApr ?? null };
-    if (!derived) return { ...card, statement, derivedApr: null };
-    const { kind: _kind, ...result } = derived;
     const reported = reportedApr(card);
-    return { ...card, statement, derivedApr: { ...result, matchesPlaid: reported === null ? null : Math.abs(result.percentage - reported) <= AGREEMENT } };
+    const matches = (percentage: number) => reported === null ? null : Math.abs(percentage - reported) <= AGREEMENT;
+    const derived = deriveApr(card, own, from, reported);
+    const kept = earlier(card)?.derivedApr ?? null;
+    if (derived?.kind === "no-interest") return { ...card, statement, derivedApr: kept };
+    if (!derived) return { ...card, statement, derivedApr: null };
+    if (derived.kind === "unconfirmed") {
+      return { ...card, statement, derivedApr: kept && { percentage: kept.percentage, cycleEnds: kept.cycleEnds, matchesPlaid: matches(kept.percentage),
+        newerCycleDisagrees: newestDisagrees(derived.newest, kept.percentage) } };
+    }
+    const { kind: _kind, ...result } = derived;
+    return { ...card, statement, derivedApr: { ...result, matchesPlaid: matches(result.percentage) } };
   });
 }
