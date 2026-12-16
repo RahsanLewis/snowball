@@ -1,6 +1,6 @@
 const assert = require("node:assert/strict");
 const { test } = require("node:test");
-const { addDerivedAprs, deriveApr, statementActivity } = require("./derived-apr.ts");
+const { addDerivedAprs, confirmedPair, deriveApr, statementActivity } = require("./derived-apr.ts");
 
 // Worked example at 24% compounded daily. Statements close on the 4th; interest posts the next day,
 // as Capital One's does. $1,000.00 is owed before Aug 5, when an earlier cycle's 19.50 posts. Each
@@ -31,18 +31,16 @@ test("the verified newest cycle, confirmed by the one before, gives the APR that
   assert.equal(derived.kind, "derived");
   near(derived.percentage, 24);
   assert.deepEqual(derived.cycleEnds, ["2026-11-04", "2026-10-04"], "closing dates sit one day before each interest charge");
-  assert.equal(derived.skippedCycles, 0);
+  assert.equal(derived.newerCycleDisagrees, false);
 });
 
-test("a cycle that disagrees is skipped, and an earlier one that agrees confirms", () => {
-  // An extra $15.00 in the Oct 5 charge, like Capital One's September cycle.
+test("only two back-to-back cycles confirm: a disagreeing cycle breaks the pairs on both sides", () => {
+  // An extra $15.00 in the Oct 5 charge: the Oct 4 cycle disagrees with the cycles before and after it.
   const { transactions, balance } = history({ extraOctober: 1500 });
   const derived = deriveApr(card(balance), transactions, from);
-  near(derived.percentage, 24);
-  assert.deepEqual(derived.cycleEnds, ["2026-11-04", "2026-09-04"]);
-  assert.equal(derived.skippedCycles, 1);
-  // With only that disagreeing cycle to confirm, nothing is derived.
-  assert.equal(deriveApr(card(balance), transactions.filter((item) => item.date !== "2026-08-05"), from), null);
+  assert.equal(derived.kind, "unconfirmed", "the Sep 4 and Nov 4 cycles agree, but aren't back to back");
+  near(derived.newest[0], 24);
+  assert.equal(deriveApr(card(balance), transactions.filter((item) => item.date !== "2026-08-05"), from).kind, "unconfirmed");
 });
 
 test("the newest cycle must match the statement balance", () => {
@@ -56,8 +54,8 @@ test("the newest cycle must match the statement balance", () => {
 test("a cycle without a real start isn't used, and older cycles before the window aren't read", () => {
   const { transactions, balance } = history();
   // Without the Sep 5 charge, the Oct 4 cycle would start Aug 4: 61 days, so it's not one cycle.
-  assert.equal(deriveApr(card(balance), transactions.filter((item) => item.date !== "2026-09-05"), from), null);
-  assert.equal(deriveApr(card(balance), transactions, "2026-09-10"), null, "only the newest cycle lies inside the window");
+  assert.notEqual(deriveApr(card(balance), transactions.filter((item) => item.date !== "2026-09-05"), from).kind, "derived");
+  assert.notEqual(deriveApr(card(balance), transactions, "2026-09-10").kind, "derived", "only the newest cycle lies inside the window");
 });
 
 test("a newest statement without interest has nothing to verify; missing facts derive nothing", () => {
@@ -97,16 +95,18 @@ test("derived APRs and statement activity are added only with transaction access
   near(missing.derivedApr.percentage, 24);
   assert.equal(missing.derivedApr.matchesPlaid, null, "nothing reported to compare with");
   assert.deepEqual([missing.statement.paidSince, missing.statement.interestCharged], [0, true]);
-  const [matching] = await addDerivedAprs([fullCard([{ percentage: 24.1, type: "purchase_apr" }, { percentage: 29, type: "cash_apr" }])], ["transactions"], [], fetch, today);
+  const [matching] = await addDerivedAprs([fullCard([{ percentage: 24.02, type: "purchase_apr" }, { percentage: 29, type: "cash_apr" }])], ["transactions"], [], fetch, today);
   assert.equal(matching.derivedApr.matchesPlaid, true);
   const [mismatched] = await addDerivedAprs([fullCard([{ percentage: 27.74, type: "purchase_apr" }])], ["transactions"], [], fetch, today);
   assert.equal(mismatched.derivedApr.matchesPlaid, false);
+  const [justOutside] = await addDerivedAprs([fullCard([{ percentage: 24.04, type: "purchase_apr" }])], ["transactions"], [], fetch, today);
+  assert.equal(justOutside.derivedApr.matchesPlaid, false, "more than 0.03 points apart");
   const [other] = await addDerivedAprs([fullCard([], { id: "other" })], ["transactions"], [], async () => history().transactions, today);
   assert.equal(other.derivedApr, null, "another account's interest isn't used");
 });
 
 test("without new interest, or when transactions can't be read, earlier results are kept", async () => {
-  const earlier = { percentage: 24, cycleEnds: ["2026-10-04", "2026-09-04"], skippedCycles: 0, matchesPlaid: null };
+  const earlier = { percentage: 24, cycleEnds: ["2026-10-04", "2026-09-04"], newerCycleDisagrees: false, matchesPlaid: null };
   const previous = [fullCard([], { derivedApr: earlier, statement: { closedOn: "2026-11-04", balance: 1, dueOn: "2026-11-29", paidSince: 12, interestCharged: true } })];
   const [quiet] = await addDerivedAprs([fullCard([], { statement: { ...fullCard([]).statement, closedOn: "2026-11-15" } })], ["transactions"], previous, async () => history().transactions, today);
   assert.deepEqual(quiet.derivedApr, earlier, "the newest statement charged no interest");
@@ -118,4 +118,73 @@ test("without new interest, or when transactions can't be read, earlier results 
   assert.equal(fresh.derivedApr, null);
   const [moved] = await addDerivedAprs([fullCard([], { statement: { ...fullCard([]).statement, closedOn: "2026-12-04" } })], ["transactions"], previous, failing, today);
   assert.deepEqual([moved.statement.paidSince, moved.statement.interestCharged], [null, null], "a newer statement's activity is unknown");
+});
+
+// Cycles closing on the 4th, interest posting on the 5th, with purchases and payments in between.
+// Interest is daily-compounded at each cycle's APR, with purchases accruing from their own date
+// (same-day) or the next day (next-day, as Capital One's do). Returns the posted transactions and
+// the balance after the last charge, which the last statement shows.
+function ledger({ timing, aprs, activity, closes = ["2026-08-04", "2026-09-04", "2026-10-04", "2026-11-04"] }) {
+  const day = (date) => Date.parse(`${date}T00:00:00Z`) / 86_400_000;
+  const transactions = [charge(nextDay(closes[0]), 1950), ...activity.map(([date, cents]) => ({ accountId: "card", date, amount: cents / 100, pending: false,
+    category: cents > 0 ? "GENERAL_MERCHANDISE" : "LOAN_PAYMENTS_CREDIT_CARD_PAYMENT", name: cents > 0 ? "Purchase" : "Payment" }))];
+  const opening = 100000;
+  const balanceOn = (d) => opening + transactions.filter((item) => day(item.date) <= d).reduce((sum, item) => sum + Math.round(item.amount * 100), 0);
+  for (let cycle = 1; cycle < closes.length; cycle++) {
+    let accrued = 0;
+    for (let d = day(closes[cycle - 1]) + 1; d <= day(closes[cycle]); d++) {
+      const fresh = timing === "next-day" ? transactions.filter((item) => day(item.date) === d && item.amount > 0).reduce((sum, item) => sum + Math.round(item.amount * 100), 0) : 0;
+      accrued += (balanceOn(d) - fresh + accrued) * aprs[cycle - 1] / 36500;
+    }
+    transactions.push(charge(nextDay(closes[cycle]), Math.round(accrued)));
+  }
+  return { transactions, balance: balanceOn(day(nextDay(closes.at(-1)))) / 100 };
+}
+function nextDay(date) { return new Date(Date.parse(`${date}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10); }
+const busy = [["2026-08-20", 80000], ["2026-09-10", 50000], ["2026-09-25", -60000], ["2026-10-12", 30000], ["2026-10-30", 90000]];
+
+test("purchases may accrue from the next day: whichever timing confirms is used", () => {
+  for (const timing of ["next-day", "same-day"]) {
+    const { transactions, balance } = ledger({ timing, aprs: [24, 24, 24], activity: busy });
+    const derived = deriveApr(card(balance), transactions, from);
+    assert.equal(derived.kind, "derived", timing);
+    near(derived.percentage, 24);
+    assert.equal(derived.newerCycleDisagrees, false);
+  }
+});
+
+test("after a rate change the last confirmed APR stays until two cycles at the new rate agree", () => {
+  const changed = ledger({ timing: "same-day", aprs: [24, 24, 27], activity: busy });
+  const kept = deriveApr(card(changed.balance), changed.transactions, from);
+  near(kept.percentage, 24);
+  assert.deepEqual(kept.cycleEnds, ["2026-10-04", "2026-09-04"], "the newest agreeing pair");
+  assert.equal(kept.newerCycleDisagrees, true, "the newest cycle suggests another rate");
+  const confirmed = ledger({ timing: "same-day", aprs: [24, 24, 27, 27], activity: busy, closes: ["2026-08-04", "2026-09-04", "2026-10-04", "2026-11-04", "2026-12-04"] });
+  const updated = deriveApr(card(confirmed.balance, { closedOn: "2026-12-04" }), confirmed.transactions, from);
+  near(updated.percentage, 27);
+  assert.deepEqual(updated.cycleEnds, ["2026-12-04", "2026-11-04"]);
+  assert.equal(updated.newerCycleDisagrees, false);
+});
+
+test("timings that confirm different APRs: the newest pair wins, then the reported APR, else nothing", () => {
+  assert.deepEqual(confirmedPair([{ cycle: 1, percentage: 24 }, { cycle: 0, percentage: 27 }], null), { cycle: 0, percentage: 27 });
+  assert.deepEqual(confirmedPair([{ cycle: 0, percentage: 24 }, { cycle: 0, percentage: 24.02 }], null), { cycle: 0, percentage: 24 }, "within 0.03 they agree");
+  const split = [{ cycle: 0, percentage: 24 }, { cycle: 0, percentage: 24.5 }];
+  assert.deepEqual(confirmedPair(split, 24.49), { cycle: 0, percentage: 24.5 });
+  assert.equal(confirmedPair(split, 26), null, "neither matches the reported APR");
+  assert.equal(confirmedPair(split, null), null, "nothing reported to choose by");
+  assert.equal(confirmedPair([], 24), null);
+});
+
+test("when no new APR is confirmed, the earlier one is kept and the card notes a disagreeing cycle", async () => {
+  const { transactions, balance } = history({ extraOctober: 1500 });
+  const unconfirmed = fullCard([], { balance, statement: { ...fullCard([]).statement, balance } });
+  // Saved before newerCycleDisagrees existed.
+  const saved = { percentage: 20, cycleEnds: ["2026-08-04", "2026-07-04"], skippedCycles: 0, matchesPlaid: null };
+  const [kept] = await addDerivedAprs([unconfirmed], ["transactions"], [{ ...unconfirmed, derivedApr: saved }], async () => transactions, today);
+  assert.deepEqual(kept.derivedApr, { percentage: 20, cycleEnds: ["2026-08-04", "2026-07-04"], matchesPlaid: null, newerCycleDisagrees: true });
+  const [same] = await addDerivedAprs([unconfirmed], ["transactions"], [{ ...unconfirmed, derivedApr: { ...saved, percentage: 24.01 } }], async () => transactions, today);
+  assert.equal(same.derivedApr.newerCycleDisagrees, false, "the newest cycle agrees with the kept APR");
+  const [none] = await addDerivedAprs([unconfirmed], ["transactions"], [], async () => transactions, today);
+  assert.equal(none.derivedApr, null, "nothing confirmed before");
 });

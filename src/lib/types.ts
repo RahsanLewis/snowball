@@ -26,10 +26,10 @@ export type StatementFacts = {
   interestCharged: boolean | null;
 };
 
-// cycleEnds: the closing dates of the verified newest cycle and the earlier cycle that confirmed
-// it. skippedCycles: earlier cycles passed over because they disagreed or had no real start.
-// matchesPlaid is null when the institution reports no APR to compare with.
-export type DerivedApr = { percentage: number; cycleEnds: string[]; skippedCycles: number; matchesPlaid: boolean | null };
+// cycleEnds: the closing dates of the two back-to-back cycles that agreed, newer first.
+// newerCycleDisagrees: the newest cycle gives a different APR, which isn't confirmed yet (absent
+// in APRs saved before it existed). matchesPlaid is null when the institution reports no APR.
+export type DerivedApr = { percentage: number; cycleEnds: string[]; newerCycleDisagrees?: boolean; matchesPlaid: boolean | null };
 
 export type Connection = {
   id: string;
