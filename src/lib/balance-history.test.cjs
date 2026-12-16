@@ -26,6 +26,27 @@ test("rebuilt history doesn't go back before the requested start, or exist witho
   assert.deepEqual(rebuildBalances(1000, [posted("2026-12-08", 0.105)], "2026-10-01", "2026-12-10").at(-1), { day: "2026-12-09", cents: 1000 });
 });
 
+test("with a statement anchor, days up to the close come from the statement balance", () => {
+  // The current balance is $83.58 ahead of the transactions sent so far. The Dec 5 statement shows
+  // $375.00 at its close; the $100 charge on Dec 8 came after it.
+  const transactions = [posted("2026-12-08", 100), posted("2026-12-03", -200)];
+  const rebuilt = rebuildBalances(50000 + 8358, transactions, "2026-10-01", "2026-12-10", { day: "2026-12-05", cents: 37500 });
+  assert.deepEqual(rebuilt, [
+    { day: "2026-12-02", cents: 57500 },
+    { day: "2026-12-03", cents: 37500 },
+    { day: "2026-12-04", cents: 37500 },
+    { day: "2026-12-05", cents: 37500 },
+    { day: "2026-12-06", cents: 48358 },
+    { day: "2026-12-07", cents: 48358 },
+    { day: "2026-12-08", cents: 58358 },
+    { day: "2026-12-09", cents: 58358 },
+  ], "after the close, days still come from the current balance");
+  // A close today or later, or none, changes nothing.
+  const plain = rebuildBalances(50000, transactions, "2026-10-01", "2026-12-10");
+  assert.deepEqual(rebuildBalances(50000, transactions, "2026-10-01", "2026-12-10", { day: "2026-12-10", cents: 1 }), plain);
+  assert.deepEqual(rebuildBalances(50000, transactions, "2026-10-01", "2026-12-10", null), plain);
+});
+
 test("time frames start on the same day back, and months clamp to their last day", () => {
   const today = "2026-12-10";
   assert.equal(frameStart(today, "1W"), "2026-12-03");

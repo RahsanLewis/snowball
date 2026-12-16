@@ -19,10 +19,12 @@ export const cents = (amount: number) => Math.round(amount * 100);
 export const utcDay = (date: Date) => date.toISOString().slice(0, 10);
 
 // Each day's closing balance before today, worked backward from the current balance: a day's
-// balance is today's minus every posted transaction after it. Charges are positive amounts.
+// balance is today's minus every posted transaction after it. With a statement anchor (its closing
+// day and balance), days up to that close are worked backward from the statement instead, so
+// charges the institution counts in the current balance but hasn't sent yet don't shift them. Charges are positive amounts.
 // History starts the day before the earliest posted transaction, so a bank that shares fewer
 // days than asked for doesn't produce made-up flat history. Pending transactions are skipped.
-export function rebuildBalances(currentCents: number, transactions: Posted[], from: string, today: string): { day: string; cents: number }[] {
+export function rebuildBalances(currentCents: number, transactions: Posted[], from: string, today: string, anchor: { day: string; cents: number } | null = null): { day: string; cents: number }[] {
   const posted = transactions.filter((transaction) => !transaction.pending && Number.isFinite(transaction.amount) && /^\d{4}-\d{2}-\d{2}/.test(transaction.date));
   if (!posted.length) return [];
   const end = toDay(today);
@@ -32,9 +34,11 @@ export function rebuildBalances(currentCents: number, transactions: Posted[], fr
     const day = toDay(transaction.date);
     if (day > start && day <= end) byDay.set(day, (byDay.get(day) ?? 0) + cents(transaction.amount));
   }
+  const close = anchor && toDay(anchor.day) < end ? toDay(anchor.day) : null;
   const days: { day: string; cents: number }[] = [];
   let balance = currentCents - (byDay.get(end) ?? 0);
   for (let day = end - 1; day >= start; day--) {
+    if (day === close) balance = anchor!.cents;
     days.push({ day: toDate(day), cents: balance });
     balance -= byDay.get(day) ?? 0;
   }
