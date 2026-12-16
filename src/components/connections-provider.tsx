@@ -7,16 +7,12 @@ import type { PlaidLinkOnSuccessMetadata } from "react-plaid-link";
 import { missingAccess } from "@/lib/card-facts";
 import type { BalanceChanges } from "@/lib/balance-history";
 import { anyDueForRefresh } from "@/lib/refresh";
+import { fetchJson, PAGE_LOAD_TIMEOUT_MS } from "@/lib/fetch-json";
 import type { Connection, DashboardData } from "@/lib/types";
 
-async function api<T>(path: string, method = "GET", body?: unknown): Promise<T> {
-  const response = await fetch(path, {
-    method, cache: "no-store",
-    ...(body === undefined ? {} : { headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }),
-  });
-  const data = await response.json();
-  if (!response.ok) throw Object.assign(new Error(data.error ?? "Something went wrong. Please try again."), { status: response.status });
-  return data as T;
+// Writes call Plaid and may take a while, so they have no timeout; reads pass load.
+async function api<T>(path: string, method = "GET", body?: unknown, load = false): Promise<T> {
+  return fetchJson<T>(path, { method, body, ...(load ? { timeoutMs: PAGE_LOAD_TIMEOUT_MS } : {}) });
 }
 
 // One Link flow: connecting a new bank, or (with update) one step of "Update all banks", which
@@ -165,7 +161,7 @@ export function ConnectionsProvider({ enabled, children }: { enabled: boolean; c
     if (!enabled) { setLoading(false); return; }
     let active = true;
     setLoading(true);
-    api<DashboardData>("/api/connections").then((data) => {
+    api<DashboardData>("/api/connections", "GET", undefined, true).then((data) => {
       if (!active) return;
       setData(data);
       setLoading(false); loadingRef.current = false;
@@ -182,7 +178,7 @@ export function ConnectionsProvider({ enabled, children }: { enabled: boolean; c
     setChanges(null);
     if (!enabled || loading || !data.connections.length) return;
     let active = true;
-    api<BalanceChanges>("/api/balance-history").then((result) => { if (active) setChanges(result); }).catch(() => {});
+    api<BalanceChanges>("/api/balance-history", "GET", undefined, true).then((result) => { if (active) setChanges(result); }).catch(() => {});
     return () => { active = false; };
   }, [enabled, loading, data]);
 
