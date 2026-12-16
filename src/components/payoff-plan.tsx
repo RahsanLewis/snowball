@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import type { Connection, PayoffPlan, PlanPayment } from "@/lib/types";
 import { addMonths, monthKey, monthsUntilTarget } from "@/lib/payoff-plan";
+import { fetchJson, PAGE_LOAD_TIMEOUT_MS } from "@/lib/fetch-json";
 import { dollars, monthLabel } from "@/lib/format";
 import { useConnections } from "./connections-provider";
 import { InfoTip } from "./info-tip";
@@ -11,14 +12,11 @@ import { InfoTip } from "./info-tip";
 type Saved = { plan: PayoffPlan | null; stale: boolean; needsRecalculation: boolean };
 type Preview = { estimate: PayoffPlan; quote: string };
 
-async function planRequest<T>(body?: unknown): Promise<T> {
-  const response = await fetch("/api/payoff-plan", {
-    method: body ? "POST" : "GET", cache: "no-store",
-    ...(body ? { headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : {}),
-  });
-  const data = await response.json();
-  if (!response.ok) throw new Error(data.error ?? "Couldn’t calculate your plan. Please try again.");
-  return data;
+// Loading the saved plan times out; calculating one doesn't.
+function planRequest<T>(body?: unknown): Promise<T> {
+  return body
+    ? fetchJson<T>("/api/payoff-plan", { method: "POST", body, fallback: "Couldn’t calculate your plan. Please try again." })
+    : fetchJson<T>("/api/payoff-plan", { timeoutMs: PAGE_LOAD_TIMEOUT_MS, fallback: "Couldn’t load your plan." });
 }
 
 function PayoffMonthPicker({ value, onChange, disabled }: {

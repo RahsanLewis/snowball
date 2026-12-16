@@ -5,6 +5,7 @@ import { useParams, useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { availableFrames, cardKey } from "@/lib/balance-history";
 import { missingAccess, needsStatement } from "@/lib/card-facts";
+import { fetchJson, PAGE_LOAD_TIMEOUT_MS } from "@/lib/fetch-json";
 import { dueDate, money } from "@/lib/format";
 import { graceAtStart } from "@/lib/payoff-plan";
 import type { Card, Connection, StatementSummary } from "@/lib/types";
@@ -162,12 +163,9 @@ function Statements({ connection, card }: { connection: Connection; card: Card }
     if (!allowed) return;
     let active = true;
     setStatements(null); setError("");
-    fetch(`/api/statements?connection=${encodeURIComponent(connection.id)}&card=${encodeURIComponent(card.id)}`, { cache: "no-store" })
-      .then(async (response) => {
-        const body = await response.json();
-        if (!response.ok) throw new Error(body.error ?? "Couldn’t load statements.");
-        if (active) setStatements(body.statements);
-      })
+    fetchJson<{ statements: StatementSummary[] }>(`/api/statements?connection=${encodeURIComponent(connection.id)}&card=${encodeURIComponent(card.id)}`,
+      { timeoutMs: PAGE_LOAD_TIMEOUT_MS, fallback: "Couldn’t load statements." })
+      .then((body) => { if (active) setStatements(body.statements); })
       .catch((reason) => { if (active) setError(reason instanceof Error ? reason.message : "Couldn’t load statements."); });
     return () => { active = false; };
   }, [allowed, connection.id, card.id]);
