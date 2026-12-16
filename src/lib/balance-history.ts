@@ -2,10 +2,7 @@ import type { Connection } from "./types";
 
 // Balance history and balance changes. Days are calendar dates (YYYY-MM-DD) in UTC, like Plaid's.
 
-export const TIME_FRAMES = ["1W", "1M", "3M", "6M", "1Y", "ALL"] as const;
-export type TimeFrame = (typeof TIME_FRAMES)[number];
-
-// A recorded-only card may not have been refreshed on the exact day a time frame starts; its
+// A recorded-only card may not have been refreshed on the exact day a month back; its
 // nearest earlier day still counts if it is at most this many days before.
 export const RECORDED_TOLERANCE_DAYS = 3;
 
@@ -45,14 +42,11 @@ export function rebuildBalances(currentCents: number, transactions: Posted[], fr
   return days.reverse();
 }
 
-// The day a time frame starts, counted back from today. Months clamp to the month's last day,
-// so a month before March 31 is February 28 (or 29). ALL has no fixed start.
-export function frameStart(today: string, frame: TimeFrame): string | null {
-  if (frame === "ALL") return null;
-  if (frame === "1W") return toDate(toDay(today) - 7);
-  const months = { "1M": 1, "3M": 3, "6M": 6, "1Y": 12 }[frame];
+// The same day one month back from today, clamped to the month's last day, so a month before
+// March 31 is February 28 (or 29).
+export function monthBefore(today: string): string {
   const [year, month, day] = today.split("-").map(Number);
-  const target = new Date(Date.UTC(year, month - 1 - months, 1));
+  const target = new Date(Date.UTC(year, month - 2, 1));
   const lastDay = new Date(Date.UTC(target.getUTCFullYear(), target.getUTCMonth() + 1, 0)).getUTCDate();
   target.setUTCDate(Math.min(day, lastDay));
   return utcDay(target);
@@ -77,15 +71,14 @@ export type Comparison = { day: string; thenCents: number; nowCents: number };
 export type TotalComparison = Comparison & { included: number; count: number };
 export type BalanceChanges = {
   today: string;
-  // Keyed by cardKey(connectionId, cardId), then time frame; null when there isn't enough history.
-  cards: Record<string, Record<TimeFrame, Comparison | null>>;
-  total: Record<TimeFrame, TotalComparison | null>;
+  // Keyed by cardKey(connectionId, cardId); null when there isn't a balance from a month back.
+  cards: Record<string, Comparison | null>;
+  total: TotalComparison | null;
 };
 
 export const cardKey = (connectionId: string, cardId: string) => `${connectionId}/${cardId}`;
 
-// Every card's and the total's comparison for every time frame. For ALL, each card goes back to
-// its earliest day, and the total goes back to the latest of those so every card with history counts.
+// Every card's and the total's comparison with the same day one month back.
 export function balanceChanges(connections: Connection[], history: HistoryDay[], today: string): BalanceChanges {
   // Only earlier days can be compared with the current balance.
   const byCard = new Map<string, HistoryDay[]>();
@@ -97,33 +90,15 @@ export function balanceChanges(connections: Connection[], history: HistoryDay[],
   const cards = connections.flatMap((connection) => connection.cards.map((card) => ({ card, key: cardKey(connection.id, card.id), history: byCard.get(cardKey(connection.id, card.id)) ?? [] })));
   const compare = (nowBalance: number | null, entry: HistoryDay | null): Comparison | null =>
     entry && nowBalance !== null && Number.isFinite(nowBalance) ? { day: entry.day, thenCents: entry.cents, nowCents: cents(nowBalance) } : null;
+  const start = monthBefore(today);
 
-  const result: BalanceChanges = { today, cards: {}, total: {} as BalanceChanges["total"] };
-  for (const { card, key, history: own } of cards) {
-    result.cards[key] = Object.fromEntries(TIME_FRAMES.map((frame) => {
-      const start = frameStart(today, frame);
-      return [frame, compare(card.balance, start === null ? own[0] ?? null : balanceOn(own, start))];
-    })) as Record<TimeFrame, Comparison | null>;
-  }
+  const result: BalanceChanges = { today, cards: {}, total: null };
+  for (const { card, key, history: own } of cards) result.cards[key] = compare(card.balance, balanceOn(own, start));
 
   const usd = cards.filter(({ card }) => card.currency === "USD" && card.balance !== null);
-  const totalOn = (day: string): TotalComparison | null => {
-    const found = usd.map(({ card, history: own }) => compare(card.balance, balanceOn(own, day))).filter((item) => item !== null);
-    if (!found.length) return null;
-    return { day, thenCents: found.reduce((sum, item) => sum + item.thenCents, 0), nowCents: found.reduce((sum, item) => sum + item.nowCents, 0), included: found.length, count: usd.length };
-  };
-  const earliest = usd.map(({ history: own }) => own[0]?.day).filter((day) => day !== undefined).sort();
-  for (const frame of TIME_FRAMES) {
-    const start = frameStart(today, frame);
-    result.total[frame] = start !== null ? totalOn(start) : earliest.length ? totalOn(earliest.at(-1)!) : null;
-  }
+  const found = usd.map(({ card, history: own }) => compare(card.balance, balanceOn(own, start))).filter((item) => item !== null);
+  if (found.length) result.total = { day: start, thenCents: found.reduce((sum, item) => sum + item.thenCents, 0), nowCents: found.reduce((sum, item) => sum + item.nowCents, 0), included: found.length, count: usd.length };
   return result;
-}
-
-// Time frames for which any card has history; the others can't be picked.
-export function availableFrames(changes: BalanceChanges | null): TimeFrame[] {
-  if (!changes) return [];
-  return TIME_FRAMES.filter((frame) => Object.values(changes.cards).some((card) => card[frame] !== null));
 }
 
 // How a comparison reads: the direction, and a percentage unless the earlier balance was $0 or less.

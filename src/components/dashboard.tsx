@@ -1,7 +1,6 @@
 "use client";
 
 import Link from "next/link";
-import { availableFrames } from "@/lib/balance-history";
 import { dueDate, money } from "@/lib/format";
 import { dateKey, nextPaymentDue, totalOwed } from "@/lib/summary";
 import { BalanceChange } from "./balance-change";
@@ -27,7 +26,7 @@ export function Dashboard() {
         Combined USD balance from your last refresh{included < count ? `; ${count - included} of ${count} cards without a USD balance aren’t included` : ""}. <Link href="/about#data">About your data</Link>
       </InfoTip></h1>
       <p className="hero-amount">{included ? money(totalUsd, "USD") : "—"}</p>
-      {included > 0 && <BalanceChange comparisons={changes?.total} currency="USD" available={availableFrames(changes)} />}
+      {included > 0 && <BalanceChange comparison={changes?.total} currency="USD" />}
     </section>
     {data.connections.some((connection) => connection.error) && <p className="notice">Some cards couldn’t refresh. <Link href="/cards">Review cards</Link></p>}
     <ul className="rows summary-grid">
