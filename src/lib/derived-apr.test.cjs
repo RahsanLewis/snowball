@@ -43,14 +43,6 @@ test("only two back-to-back cycles confirm: a disagreeing cycle breaks the pairs
   assert.equal(deriveApr(card(balance), transactions.filter((item) => item.date !== "2026-08-05"), from).kind, "unconfirmed");
 });
 
-test("the newest cycle must match the statement balance", () => {
-  const { transactions, balance } = history();
-  assert.equal(deriveApr(card(balance, { balance: balance - 0.02 }), transactions, from), null, "two cents off");
-  near(deriveApr(card(balance, { balance: balance - 0.01 }), transactions, from).percentage, 24);
-  // A payment missing from the transactions shows as a mismatch, so nothing is derived.
-  assert.equal(deriveApr(card(balance - 100, { balance }), transactions, from), null);
-});
-
 test("a cycle without a real start isn't used, and older cycles before the window aren't read", () => {
   const { transactions, balance } = history();
   // Without the Sep 5 charge, the Oct 4 cycle would start Aug 4: 61 days, so it's not one cycle.
@@ -187,4 +179,36 @@ test("when no new APR is confirmed, the earlier one is kept and the card notes a
   assert.equal(same.derivedApr.newerCycleDisagrees, false, "the newest cycle agrees with the kept APR");
   const [none] = await addDerivedAprs([unconfirmed], ["transactions"], [], async () => transactions, today);
   assert.equal(none.derivedApr, null, "nothing confirmed before");
+});
+
+test("balances are rebuilt from the statement, so activity after the close doesn't matter but a gap inside the cycles does", () => {
+  const { transactions, balance } = ledger({ timing: "same-day", aprs: [24, 24, 24], activity: busy });
+  const statement = { balance };
+  // The current balance runs $83.58 ahead of the transactions sent so far, like Capital One's.
+  near(deriveApr(card(balance + 83.58, statement), transactions, from).percentage, 24);
+  // A purchase after the close that the current balance doesn't show yet.
+  const later = [...transactions, { accountId: "card", date: "2026-11-12", amount: 40, pending: false, category: "GENERAL_MERCHANDISE", name: "Purchase" }];
+  near(deriveApr(card(balance, statement), later, from).percentage, 24);
+  // A payment missing inside the cycles moves each cycle's APR differently, so none agree.
+  const missing = transactions.filter((item) => item.date !== "2026-09-25");
+  assert.equal(deriveApr(card(balance, statement), missing, from).kind, "unconfirmed");
+});
+
+test("the statement's closing balance excludes its own interest when that posts after the close", () => {
+  const { statementClose } = require("./derived-apr.ts");
+  const { transactions, balance } = history();
+  const novemberInterest = transactions.find((item) => item.date === "2026-11-05").amount;
+  assert.deepEqual(statementClose(card(balance), transactions), { day: "2026-11-04", cents: Math.round((balance - novemberInterest) * 100) });
+  // Interest posting on the closing day is already part of that day's balance.
+  const sameDay = transactions.map((item) => item.date === "2026-11-05" ? { ...item, date: "2026-11-04" } : item);
+  assert.deepEqual(statementClose(card(balance), sameDay), { day: "2026-11-04", cents: Math.round(balance * 100) });
+  assert.equal(statementClose(card(balance, { balance: null }), transactions), null);
+  assert.equal(statementClose(card(balance, { closedOn: null }), transactions), null);
+});
+
+test("missing statement facts keep the earlier derived APR", async () => {
+  const earlier = { percentage: 24, cycleEnds: ["2026-10-04", "2026-09-04"], newerCycleDisagrees: false, matchesPlaid: null };
+  const noStatement = fullCard([], { statement: null });
+  const [kept] = await addDerivedAprs([noStatement], ["transactions"], [{ ...noStatement, derivedApr: earlier }], async () => history().transactions, today);
+  assert.deepEqual(kept.derivedApr, earlier);
 });
