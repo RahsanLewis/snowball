@@ -128,3 +128,28 @@ test("signed-out requests for balance history are refused", async () => {
   user = undefined;
   assert.equal((await history.GET()).status, 401);
 });
+
+test("rebuilt days up to the statement close come from the statement balance", async () => {
+  const userC = "00000000-0000-4000-8000-0000000000c1";
+  await testDb.addUser(userC);
+  user = userC;
+  const cards = globalThis.__historyTestCards, item = plaid.item;
+  plaid.item = "item-s";
+  // The bank's balance is $83.58 ahead of the transactions sent so far; the statement closed 20 days ago at $400.00.
+  globalThis.__historyTestCards = async () => ({
+    cards: [{ id: "card-h", name: "History card", mask: "4321", balance: 583.58, creditLimit: 2000, currency: "USD", minimumPayment: 25, dueDate: null, aprs: [],
+      statement: { closedOn: daysAgo(20), balance: 400, dueOn: null, paidSince: null, interestCharged: null } }],
+    fetchedAt: new Date().toISOString(),
+  });
+  try {
+    assert.equal((await link()).status, 200);
+    const saved = await rows("item-s");
+    assert.deepEqual(saved.find((row) => row.day === daysAgo(20)), { day: daysAgo(20), cents: 40000, source: "rebuilt" }, "the statement's own balance");
+    assert.deepEqual(saved[0], { day: daysAgo(41), cents: 70000, source: "rebuilt" }, "before the $300 payment, from the statement");
+    assert.deepEqual(saved.find((row) => row.day === daysAgo(5)), { day: daysAgo(5), cents: 58358, source: "rebuilt" }, "after the close, from the current balance");
+    assert.deepEqual(saved.at(-1), { day: today, cents: 58358, source: "recorded" });
+  } finally {
+    globalThis.__historyTestCards = cards;
+    plaid.item = item;
+  }
+});

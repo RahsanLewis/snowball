@@ -4,6 +4,7 @@ import { db } from "@/db/client";
 import { accountLocks, balanceHistory, payoffPlans, plaidItems } from "@/db/schema";
 import { cents, rebuildBalances, utcDay, type HistoryDay } from "@/lib/balance-history";
 import { decryptSecret, encryptSecret } from "@/lib/crypto";
+import { statementClose, type CardTransaction } from "@/lib/derived-apr";
 import type { Card, Connection, PayoffPlan } from "@/lib/types";
 
 // Account data: each person's connections and payoff plan, stored in Postgres. Every
@@ -57,7 +58,7 @@ export async function markConnectionError(userId: string, connectionId: string, 
 // on the fetch day, and, when its transactions were read, the earlier days rebuilt from them.
 // A recorded day is never replaced by a rebuilt one.
 export async function saveBalanceHistory(userId: string, connectionId: string, fetched: {
-  cards: Card[]; fetchedAt: string; transactions: { accountId: string; date: string; amount: number; pending: boolean }[] | null; from: string;
+  cards: Card[]; fetchedAt: string; transactions: CardTransaction[] | null; from: string;
 }) {
   const today = utcDay(new Date(fetched.fetchedAt));
   const withBalance = fetched.cards.filter((card) => card.balance !== null && Number.isFinite(card.balance));
@@ -70,8 +71,12 @@ export async function saveBalanceHistory(userId: string, connectionId: string, f
   }
   if (!fetched.transactions) return;
   const transactions = fetched.transactions;
-  const rebuilt = withBalance.flatMap((card) => rebuildBalances(cents(card.balance!), transactions.filter((transaction) => transaction.accountId === card.id), fetched.from, today)
-    .map((entry) => ({ userId, plaidItemId: connectionId, cardId: card.id, day: entry.day, balanceCents: entry.cents, source: "rebuilt" as const })));
+  const rebuilt = withBalance.flatMap((card) => {
+    const own = transactions.filter((transaction) => transaction.accountId === card.id);
+    // Days up to the latest statement's close come from the statement balance itself.
+    return rebuildBalances(cents(card.balance!), own, fetched.from, today, statementClose(card, own))
+      .map((entry) => ({ userId, plaidItemId: connectionId, cardId: card.id, day: entry.day, balanceCents: entry.cents, source: "rebuilt" as const }));
+  });
   for (let start = 0; start < rebuilt.length; start += 1000) {
     await db().insert(balanceHistory).values(rebuilt.slice(start, start + 1000)).onConflictDoUpdate({
       target: [balanceHistory.plaidItemId, balanceHistory.cardId, balanceHistory.day],
