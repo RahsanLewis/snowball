@@ -11,6 +11,7 @@ import { graceAtStart } from "@/lib/payoff-plan";
 import type { Card, Connection, StatementSummary } from "@/lib/types";
 import { BalanceChange } from "./balance-change";
 import { useConnections } from "./connections-provider";
+import { InfoTip } from "./info-tip";
 
 const cardHref = (id: string) => `/cards/${encodeURIComponent(id)}`;
 
@@ -25,12 +26,19 @@ function graceLabel(card: Card): string | null {
   return statement.interestCharged ? "No: the last statement charged interest" : "No: the last statement wasn’t paid in full";
 }
 
-// Which billing cycles a derived APR came from.
-function derivedSource(card: Card): string | null {
+// What the * after a derived APR explains: where it came from, and whether the newest cycle disagrees.
+function derivedNote(card: Card, institution: string): string[] {
   const derived = card.derivedApr;
-  if (!derived) return null;
-  return `Worked out from the interest charged in the back-to-back cycles closing ${derived.cycleEnds.map(dueDate).join(" and ")}, which gave the same rate, after checking the transactions against the latest statement balance.`;
+  if (!derived) return [];
+  const cycles = [...derived.cycleEnds].sort().map(dueDate).join(" and ");
+  return [
+    `${institution} doesn’t report this APR, so we worked it out from the interest it charged. The cycles closing ${cycles} gave the same rate.`,
+    ...(derived.newerCycleDisagrees ? ["Your latest statement suggests a different rate; we’ll update it once the next statement confirms it."] : []),
+  ];
 }
+
+// The reported APR a derived APR is checked against: the purchase APR, or the card's only APR.
+const comparedApr = (card: Card) => card.aprs.find((apr) => apr.type === "purchase_apr") ?? (card.aprs.length === 1 ? card.aprs[0] : undefined);
 
 const accessNames: Record<string, string> = { liabilities: "card details", transactions: "transactions", statements: "statements" };
 // The access Snowball uses, in plain words, so a person can check what each bank shares.
@@ -119,21 +127,20 @@ export function CardDetail() {
       <div><dt>Payment due</dt><dd>{dueDate(card.dueDate)}</dd></div>
       <div><dt>Credit limit</dt><dd>{money(card.creditLimit, card.currency)}</dd></div>
       <div><dt>APR</dt><dd>{card.aprs.length ? <span className="apr-list">{card.aprs.map((apr, index) =>
-        <span key={`${apr.type}-${index}`}>{apr.percentage.toLocaleString("en-US")}%<small>{apr.type.replaceAll("_", " ")}{typeof apr.balance === "number" ? ` · on ${money(apr.balance, card.currency)}` : ""}</small></span>)}</span>
-        : card.derivedApr ? <span className="apr-list"><span>{card.derivedApr.percentage.toLocaleString("en-US")}%<small>worked out from interest charges</small></span></span>
+        <span key={`${apr.type}-${index}`}>{apr.percentage.toLocaleString("en-US")}%
+          {apr === comparedApr(card) && card.derivedApr?.matchesPlaid === false && <InfoTip mark="*" label="Why this APR may be off">
+            The interest {connection.institution} charged recently works out to {card.derivedApr.percentage.toLocaleString("en-US")}% APR, which doesn’t match the APR it reports. Plans use the reported APR.
+          </InfoTip>}
+          <small>{apr.type.replaceAll("_", " ")}{typeof apr.balance === "number" ? ` · on ${money(apr.balance, card.currency)}` : ""}</small></span>)}</span>
+        : card.derivedApr ? <span>{card.derivedApr.percentage.toLocaleString("en-US")}%<InfoTip mark="*" label="How this APR was worked out">
+          {derivedNote(card, connection.institution).map((line) => <span key={line} className="info-line">{line}</span>)}
+        </InfoTip></span>
         : "Not provided"}</dd></div>
       {card.statement?.closedOn && <div><dt>Last statement</dt><dd>{dueDate(card.statement.closedOn)} · {money(card.statement.balance, card.currency)}</dd></div>}
       {typeof card.statement?.paidSince === "number" && <div><dt>Paid since statement</dt><dd>{money(card.statement.paidSince, card.currency)}</dd></div>}
       {graceLabel(card) && <div><dt>Grace period</dt><dd>{graceLabel(card)}</dd></div>}
       <div><dt>Last fetched</dt><dd>{connection.fetchedAt ? new Date(connection.fetchedAt).toLocaleString() : "Not yet"}</dd></div>
     </dl>
-    {derivedSource(card) && <p className="muted">{derivedSource(card)}</p>}
-    {card.derivedApr?.newerCycleDisagrees && <p className="notice">
-      Your latest statement suggests a different rate; we’ll update it once the next statement confirms it.
-    </p>}
-    {card.aprs.length > 0 && card.derivedApr?.matchesPlaid === false && <p className="notice">
-      The interest {connection.institution} charged recently works out to {card.derivedApr.percentage.toLocaleString("en-US")}% APR, which doesn’t match the APR it reports. Plans use the reported APR.
-    </p>}
     <Statements connection={connection} card={card} />
     <button className="danger-text" disabled={disabled} onClick={() => dialog.current?.showModal()}>Disconnect {connection.institution}</button>
     <dialog ref={dialog} aria-labelledby="disconnect-title">
@@ -171,16 +178,16 @@ function Statements({ connection, card }: { connection: Connection; card: Card }
   }, [allowed, connection.id, card.id]);
 
   if (!allowed) {
-    if (!needsStatement(card)) return null;
+    // Nothing to say when the APR shown was worked out from interest charges, or when the bank has
+    // no statements to allow. A 0% promo still needs its statement for the end month.
+    if (!needsStatement(card) || (!card.aprs.length && card.derivedApr) || !offered) return null;
     const gap = card.aprs.length
       ? `${connection.institution} reports a 0% rate but not when it ends; the card’s statement shows the end month and the rate after it.`
       : `${connection.institution} doesn’t report this card’s APR; the card’s statement shows it.`;
     return <section className="statements">
       <h2>Statement</h2>
-      {offered
-        ? <><p className="muted">{gap} Statement access hasn’t been allowed for this bank yet.</p>
-          <button className="secondary" disabled={disabled} onClick={() => void updateAllBanks()}>Update all banks</button></>
-        : <p className="muted">{gap} {connection.institution} doesn’t offer statements through Plaid.</p>}
+      <p className="muted">{gap} Statement access hasn’t been allowed for this bank yet.</p>
+      <button className="secondary" disabled={disabled} onClick={() => void updateAllBanks()}>Update all banks</button>
     </section>;
   }
   return <section className="statements">

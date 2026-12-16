@@ -258,6 +258,9 @@ a.row:hover { background: var(--surface); }
   line-height: 1;
 }
 .info-tip:hover { color: var(--text); border-color: var(--muted); }
+/* A footnote asterisk after a value; padding widens the click target without moving the text. */
+.info-tip.asterisk { width: auto; height: auto; padding: 0.3rem 0.35rem; margin: -0.3rem -0.35rem -0.3rem 0; border: 0; border-radius: 0; color: var(--accent); font-size: 1em; line-height: 1; vertical-align: super; cursor: pointer; }
+.info-tip.asterisk:hover { color: var(--text); }
 .info-pop {
   max-width: min(20rem, calc(100vw - 32px));
   padding: 0.8rem 0.95rem;
@@ -272,6 +275,9 @@ a.row:hover { background: var(--surface); }
   letter-spacing: 0;
 }
 .info-pop a { color: var(--accent); }
+.info-pop { text-align: left; }
+.info-line { display: block; }
+.info-line + .info-line { margin-top: 0.45rem; }
 @supports (anchor-name: --a) {
   .info-pop {
     inset: auto;
@@ -280,6 +286,8 @@ a.row:hover { background: var(--surface); }
     margin: 0.4rem 0 0;
     position-try-fallbacks: flip-block, flip-inline;
   }
+  /* Asterisks sit at the right edge of a value column, so their pop-ups open leftward. */
+  .asterisk + .info-pop { left: auto; right: anchor(right); }
 }
 
 /* Confirmation dialog */
