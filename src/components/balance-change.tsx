@@ -1,14 +1,15 @@
 "use client";
 
 import { useId, useSyncExternalStore, type CSSProperties } from "react";
-import { describeChange, TIME_FRAMES, type Comparison, type TimeFrame, type TotalComparison } from "@/lib/balance-history";
-import { dueDate, money } from "@/lib/format";
+import { describeChange, type Comparison, type TotalComparison } from "@/lib/balance-history";
+import { money } from "@/lib/format";
 
-// The time frame and unit every balance change uses, remembered in this browser.
+// The unit every balance change uses, remembered in this browser. The key once also held a
+// time frame, which is now ignored.
 type Unit = "percent" | "amount";
-type Prefs = { frame: TimeFrame; unit: Unit };
+type Prefs = { unit: Unit };
 const PREFS_KEY = "snowball.balanceChange";
-const DEFAULT_PREFS: Prefs = { frame: "1M", unit: "percent" };
+const DEFAULT_PREFS: Prefs = { unit: "percent" };
 const listeners = new Set<() => void>();
 let cached: { raw: string | null; prefs: Prefs } | null = null;
 
@@ -19,7 +20,7 @@ function readPrefs(): Prefs {
   let prefs = DEFAULT_PREFS;
   try {
     const saved = JSON.parse(raw ?? "null");
-    if (saved && TIME_FRAMES.includes(saved.frame) && (saved.unit === "percent" || saved.unit === "amount")) prefs = { frame: saved.frame, unit: saved.unit };
+    if (saved && (saved.unit === "percent" || saved.unit === "amount")) prefs = { unit: saved.unit };
   } catch { /* unreadable: use defaults */ }
   cached = { raw, prefs };
   return prefs;
@@ -39,25 +40,17 @@ export function useBalanceChangePrefs(): Prefs {
   return useSyncExternalStore(subscribe, readPrefs, () => DEFAULT_PREFS);
 }
 
-const FRAME_NAMES: Record<TimeFrame, string> = { "1W": "1W", "1M": "1M", "3M": "3M", "6M": "6M", "1Y": "1Y", ALL: "All" };
-const since = (frame: TimeFrame, day: string) => ({
-  "1W": "from last week", "1M": "from last month", "3M": "from 3 months ago", "6M": "from 6 months ago", "1Y": "from last year", ALL: `since ${dueDate(day)}`,
-}[frame]);
-
-// A balance change ("▼ 12.3% from last month") that opens a picker for the time frame and unit.
-// comparisons: this card's (or the total's) comparison for each time frame. available: time
-// frames for which any card has history, so empty ones can't be picked. The total also says
-// how many cards it covers when some have no history for the time frame.
-export function BalanceChange({ comparisons, currency, available }: {
-  comparisons: Record<TimeFrame, Comparison | TotalComparison | null> | undefined;
+// A balance change ("▼ 12.3% from last month") that opens a picker for the unit. comparison:
+// this card's (or the total's) comparison with a month back; null without enough history, and
+// undefined while loading. The total also says how many cards it covers when some have no history.
+export function BalanceChange({ comparison, currency }: {
+  comparison: Comparison | TotalComparison | null | undefined;
   currency: string | null;
-  available: TimeFrame[];
 }) {
   const prefs = useBalanceChangePrefs();
   const id = useId();
   const anchor = `--change-${id.replace(/[^a-zA-Z0-9_-]/g, "")}`;
-  if (!comparisons) return null;
-  const comparison = comparisons[prefs.frame];
+  if (comparison === undefined) return null;
   let text = "Not enough history";
   let tone = "none";
   let detail = "";
@@ -70,23 +63,19 @@ export function BalanceChange({ comparisons, currency, available }: {
     const amount = money(Math.abs(change.deltaCents) / 100, currency);
     const showPercent = prefs.unit === "percent" && change.percent !== null;
     const value = change.direction === "none" ? "No change" : `${arrow} ${showPercent ? `${Math.abs(change.percent!).toFixed(1)}%` : amount}`;
-    text = `${value} ${since(prefs.frame, comparison.day)}`;
+    text = `${value} from last month`;
     if (prefs.unit === "percent" && change.percent === null && change.direction !== "none") detail = "No percentage from a $0 balance";
   }
   return <span className="balance-change">
     <button type="button" className={`change-button change-${tone}`} popoverTarget={id} style={{ anchorName: anchor } as CSSProperties}
-      aria-label={`${text}${detail ? `. ${detail}` : ""}${note ? `. ${note}` : ""}. Change time frame or unit`}>
+      aria-label={`${text}${detail ? `. ${detail}` : ""}${note ? `. ${note}` : ""}. Change unit`}>
       {text}
     </button>
     {(detail || note) && <span className="muted change-note">{[detail, note].filter(Boolean).join(" · ")}</span>}
     <span id={id} popover="auto" className="info-pop change-pop" style={{ positionAnchor: anchor } as CSSProperties}>
-      <span className="change-group" role="group" aria-label="Time frame">
-        {TIME_FRAMES.map((frame) => <button key={frame} type="button" className="chip" aria-pressed={prefs.frame === frame}
-          disabled={!available.includes(frame)} onClick={() => savePrefs({ ...prefs, frame })}>{FRAME_NAMES[frame]}</button>)}
-      </span>
       <span className="change-group" role="group" aria-label="Show as">
-        <button type="button" className="chip" aria-pressed={prefs.unit === "percent"} onClick={() => savePrefs({ ...prefs, unit: "percent" })}>%</button>
-        <button type="button" className="chip" aria-pressed={prefs.unit === "amount"} onClick={() => savePrefs({ ...prefs, unit: "amount" })}>$</button>
+        <button type="button" className="chip" aria-pressed={prefs.unit === "percent"} onClick={() => savePrefs({ unit: "percent" })}>%</button>
+        <button type="button" className="chip" aria-pressed={prefs.unit === "amount"} onClick={() => savePrefs({ unit: "amount" })}>$</button>
       </span>
     </span>
   </span>;

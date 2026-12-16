@@ -73,12 +73,8 @@ A card's balance on each past day. Earlier days are rebuilt from the card's tran
 _Avoid_: Snapshots (except a single recorded day), balance log
 
 **Balance change**:
-How much a card's balance, or the total owed, has gone up or down since the same day one time frame ago, shown as a percentage or an amount. Going down is good.
+How much a card's balance, or the total owed, has gone up or down since the same day one month ago, shown as a percentage or an amount. Going down is good.
 _Avoid_: Performance, gain, return
-
-**Time frame**:
-How far back a balance change looks: one week, one month, three, six or twelve months, or all available balance history. One time frame applies to every balance change at once.
-_Avoid_: Period (that is a billing cycle), range
 
 **Session**:
 A person's signed-in state with Snowball, from sign-in until sign-out or expiry.

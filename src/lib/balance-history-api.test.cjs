@@ -82,16 +82,16 @@ test("linking records today's balance and rebuilds earlier days from transaction
   assert.equal(saved.length, 42, "one row per day, today included");
 });
 
-test("the balance history API compares today's balance with the same day back", async () => {
+test("the balance history API compares today's balance with the same day a month back", async () => {
   user = userA;
   const body = await changes();
   assert.equal(body.today, today);
   const card = body.cards["item-h/card-h"];
-  assert.deepEqual(card["1W"], { day: daysAgo(7), thenCents: 50000, nowCents: 50000 });
-  assert.equal(card.ALL.day, daysAgo(41));
-  assert.equal(card.ALL.thenCents, 70000);
-  assert.equal(card["1Y"], null, "not enough history");
-  assert.equal(body.total.ALL.included, 1);
+  // A month back is 28 to 31 days ago: after the payment 40 days ago, before the charge 10 days ago.
+  assert.ok(card.day >= daysAgo(31) && card.day <= daysAgo(28), card.day);
+  assert.equal(card.thenCents, 40000);
+  assert.equal(card.nowCents, 50000);
+  assert.deepEqual(body.total, { ...card, included: 1, count: 1 });
 });
 
 test("a refresh never replaces a recorded day with a rebuilt one", async () => {
@@ -114,7 +114,7 @@ test("without transaction access, only the recorded day is saved", async (t) => 
   assert.deepEqual(await rows("item-r"), [{ day: today, cents: 60000, source: "recorded" }]);
   const body = await changes();
   assert.deepEqual(Object.keys(body.cards), ["item-r/card-h"], "only this person's own cards");
-  assert.equal(body.cards["item-r/card-h"]["1M"], null);
+  assert.equal(body.cards["item-r/card-h"], null);
 });
 
 test("disconnecting a bank deletes its balance history", async () => {

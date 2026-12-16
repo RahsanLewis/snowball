@@ -6,7 +6,7 @@ import { listBalanceHistory, listConnections } from "@/lib/store";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-// The signed-in person's balance changes for every card and the total, for every time frame.
+// The signed-in person's balance changes for every card and the total, against a month back.
 export async function GET() {
   try {
     const user = await requireUser();

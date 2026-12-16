@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import { availableFrames, cardKey } from "@/lib/balance-history";
+import { cardKey } from "@/lib/balance-history";
 import { missingAccess, needsStatement } from "@/lib/card-facts";
 import { fetchJson, PAGE_LOAD_TIMEOUT_MS } from "@/lib/fetch-json";
 import { dueDate, money } from "@/lib/format";
@@ -76,7 +76,7 @@ export function CardList() {
             <span className="row-main"><Link className="row-title row-link" href={cardHref(card.id)}>{card.name}</Link>{card.mask && <span className="muted">•••• {card.mask}</span>}</span>
             <span className="row-side">
               <span className="amount">{money(card.balance, card.currency)}</span>
-              <BalanceChange comparisons={changes?.cards[cardKey(connection.id, card.id)]} currency={card.currency} available={availableFrames(changes)} />
+              <BalanceChange comparison={changes?.cards[cardKey(connection.id, card.id)]} currency={card.currency} />
             </span>
             <span className="chev" aria-hidden="true">›</span>
           </div>
@@ -119,7 +119,7 @@ export function CardDetail() {
     <section className="hero">
       <p className="label">Current balance</p>
       <p className="hero-amount">{money(card.balance, card.currency)}</p>
-      <BalanceChange comparisons={changes?.cards[cardKey(connection.id, card.id)]} currency={card.currency} available={availableFrames(changes)} />
+      <BalanceChange comparison={changes?.cards[cardKey(connection.id, card.id)]} currency={card.currency} />
     </section>
     {connection.error && <p className="notice error" role="alert">{connection.error}{connection.fetchedAt ? " Showing previously fetched details." : ""}</p>}
     <dl className="details">
