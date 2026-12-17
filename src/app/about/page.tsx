@@ -14,7 +14,7 @@ export default function AboutPage() {
       <li>When the bank reports how much of a card’s balance each APR applies to, each part is charged its own rate. Otherwise the whole balance is charged the purchase APR.</li>
       <li>Like card issuers, a card’s minimum pays its lowest-rate balance first, and anything extra pays the highest-rate balance.</li>
       <li>When a bank doesn’t report a card’s APR, Snowball works it out from the interest it charged, using transactions. Balances are worked out backward from the bank’s latest statement balance, and two back-to-back billing cycles must give the same rate (within 0.03 points). Because rates change, when a newer cycle disagrees Snowball keeps the last confirmed rate, notes it on the card, and switches once two cycles confirm the new one. It also uses this to check reported APRs, and the card page says when they don’t match.</li>
-      <li>A card with a 0% promo rate holds the estimate, because banks don’t report when the 0% ends. Snowball doesn’t guess; the card’s statement is needed.</li>
+      <li>A reported APR, including a 0% promo rate, is kept until the bank reports a different one. Banks don’t report when a promo ends, so a plan made during a promo changes once the bank reports the new rate.</li>
       <li>Reported minimum payments stay constant until a balance is nearly paid off.</li>
       <li>Payments start next month, on each card’s due day. Interest also builds up until then. The plan assumes no new purchases, fees, or missed payments.</li>
       <li>Every card with a balance needs a USD balance, an APR, and a minimum payment, or Snowball can’t give a complete estimate.</li>
@@ -29,7 +29,7 @@ export default function AboutPage() {
 
     <h2 id="connections">Bank connections</h2>
     <p>Snowball connects to your bank through Plaid. You sign in on Plaid’s screen or your bank’s own website, so Snowball never sees your bank password. It reads card balances, APRs, minimum payments, and due dates, and can’t move money.</p>
-    <p>When you connect a bank, Snowball asks once for everything it uses: card details, transactions (to check the interest a bank actually charges), and, where the bank offers them, the last 3 months of statements (for rates and promo end dates Plaid doesn’t report). The Cards page shows what each bank shares. Banks connected before this asked only for card details; <strong>Update all banks</strong> asks each of them for the rest, one after another. Statements open as PDFs straight from your bank through Plaid and aren’t stored.</p>
+    <p>When you connect a bank, Snowball asks once for everything it uses: card details, transactions (to check the interest a bank actually charges), and, where the bank offers them, the last 3 months of statements. The Cards page shows what each bank shares. Banks connected before this asked only for card details; <strong>Update all banks</strong> asks each of them for the rest, one after another. Statements open as PDFs straight from your bank through Plaid and aren’t stored.</p>
     <p>Reconnecting the same institution can create duplicate cards, so disconnect the earlier connection first.</p>
 
     <h2 id="session">Sessions and storage</h2>

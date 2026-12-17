@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { cardKey } from "@/lib/balance-history";
-import { missingAccess, needsStatement } from "@/lib/card-facts";
+import { missingAccess } from "@/lib/card-facts";
 import { fetchJson, PAGE_LOAD_TIMEOUT_MS } from "@/lib/fetch-json";
 import { dueDate, money } from "@/lib/format";
 import { graceAtStart } from "@/lib/payoff-plan";
@@ -157,12 +157,9 @@ export function CardDetail() {
 const monthName = (statement: StatementSummary) =>
   new Date(Date.UTC(statement.year, statement.month - 1, 1)).toLocaleString("en-US", { month: "long", year: "numeric", timeZone: "UTC" });
 
-// A card's statements from Plaid, once the person allows statement access for its bank. Offered
-// when Plaid's card details leave a fact unknown (no APR, or a 0% promo with no end month).
+// A card's statements from Plaid, shown only when its bank shares them.
 function Statements({ connection, card }: { connection: Connection; card: Card }) {
-  const { disabled, updateAllBanks } = useConnections();
   const allowed = connection.access.includes("statements");
-  const offered = connection.offered.includes("statements");
   const [statements, setStatements] = useState<StatementSummary[] | null>(null);
   const [error, setError] = useState("");
 
@@ -177,19 +174,7 @@ function Statements({ connection, card }: { connection: Connection; card: Card }
     return () => { active = false; };
   }, [allowed, connection.id, card.id]);
 
-  if (!allowed) {
-    // Nothing to say when the APR shown was worked out from interest charges, or when the bank has
-    // no statements to allow. A 0% promo still needs its statement for the end month.
-    if (!needsStatement(card) || (!card.aprs.length && card.derivedApr) || !offered) return null;
-    const gap = card.aprs.length
-      ? `${connection.institution} reports a 0% rate but not when it ends; the card’s statement shows the end month and the rate after it.`
-      : `${connection.institution} doesn’t report this card’s APR; the card’s statement shows it.`;
-    return <section className="statements">
-      <h2>Statement</h2>
-      <p className="muted">{gap} Statement access hasn’t been allowed for this bank yet.</p>
-      <button className="secondary" disabled={disabled} onClick={() => void updateAllBanks()}>Update all banks</button>
-    </section>;
-  }
+  if (!allowed) return null;
   return <section className="statements">
     <h2>Statements</h2>
     {error ? <p className="notice error" role="alert">{error}</p>
