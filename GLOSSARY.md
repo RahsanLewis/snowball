@@ -36,6 +36,10 @@ _Avoid_: Bill, invoice
 A temporary APR, often 0%, that applies until an end month and then changes to another APR.
 _Avoid_: Intro APR, special APR (except when discussing Plaid)
 
+**Reported APR**:
+An APR the institution sends through Plaid, including a promo rate. It is taken as the card's rate until the institution reports a different one, even when a derived APR disagrees; a derived APR stands in only when the institution reports no APR.
+_Avoid_: Issuer APR, stated APR, official APR
+
 **Rate balance**:
 The part of a card's balance charged one particular APR, such as purchases or cash advances.
 _Avoid_: Bucket, segment, balance subject to APR (except when discussing Plaid)

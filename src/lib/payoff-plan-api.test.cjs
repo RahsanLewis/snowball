@@ -53,9 +53,8 @@ test("calculator API computes server-side, protects review, and isolates users",
   assert.deepEqual(await store.listConnections(userA), []);
   await store.addConnection(userA, { id: "bank", institution: "Bank", accessToken: "synthetic-private-token" });
   await setDebt({});
-  const held = await route.POST(request());
-  assert.equal(held.status, 400, "a 0% purchase APR holds the estimate");
-  assert.match((await held.json()).error, /Test card \(Bank\): has a 0% promo rate/);
+  const zero = await route.POST(request());
+  assert.equal(zero.status, 200, "a reported 0% purchase APR is planned like any other APR");
   await store.saveCards(userA, "bank", { cards: [{ ...debt, aprs: [{ percentage: 12, type: "purchase_apr" }] }], fetchedAt: "2026-11-27T12:00:00.000Z" });
   const response = await route.POST(request());
   assert.equal(response.status, 200);
