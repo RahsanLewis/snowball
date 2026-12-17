@@ -34,11 +34,16 @@ test("duration accepts whole months from 1 to 1200 and rejects anything else", (
   for (const duration of [0, -1, 1.5, 1201, Infinity, NaN, "12"]) assert.throws(() => model([debt], duration), /timeframe/);
 });
 
-test("a 0% purchase or special APR holds the estimate and names the card; a 0% cash APR doesn't", () => {
-  assert.throws(() => model([card("good", 100, 20, 1000), card("Zero", 1000, 0, 2000)], 12), /Zero \(Bank\): has a 0% promo rate, and its statement is needed/);
-  assert.throws(() => model([{ ...card("Special", 1000, 20, 2000), aprs: [{ percentage: 0, type: "special" }, { percentage: 20, type: "purchase_apr" }] }]), /Special \(Bank\): has a 0% promo/);
+test("a reported 0% purchase or special APR is planned like any other APR, until the bank reports a different one", () => {
+  const zero = model([card("good", 100, 20, 1000), card("Zero", 1000, 0, 2000)], 12);
+  assert.deepEqual(order(zero), ["good", "Zero"], "the 0% card is paid last");
+  assert.deepEqual(zero.initialPayments[1].rates, [{ type: "purchase_apr", apr: 0, balanceCents: 100000 }]);
+  const special = model([{ ...card("Special", 1000, 20, 2000), aprs: [{ percentage: 0, type: "special" }, { percentage: 20, type: "purchase_apr" }] }]);
+  assert.deepEqual(special.initialPayments[0].rates, [{ type: "purchase_apr", apr: 20, balanceCents: 100000 }], "without amounts the whole balance uses the purchase APR");
+  const split = model([{ ...card("Split", 1000, null, 2000), aprs: [{ percentage: 0, type: "special", balance: 600 }, { percentage: 24, type: "purchase_apr", balance: 400 }] }]);
+  assert.deepEqual(split.initialPayments[0].rates.map((rate) => [rate.apr, rate.balanceCents]), [[0, 60000], [24, 40000]], "per-APR amounts keep the 0% part at 0%");
   const noPromoBalance = model([{ ...card("Spent", 100, null, 2000), aprs: [{ percentage: 0, type: "purchase_apr", balance: 0 }, { percentage: 24, type: "cash_apr", balance: 100 }] }], 1);
-  assert.equal(noPromoBalance.initialPayments[0].apr, 24, "a 0% rate with no balance on it doesn't hold the estimate");
+  assert.equal(noPromoBalance.initialPayments[0].apr, 24, "a 0% rate with no balance on it is left out");
   const result = model([{ ...card("zero", 1000, null, 2000), aprs: [{ percentage: 0, type: "cash_apr" }], minimumPayment: 0 }], 12);
   assert.equal(result.monthlyBudgetCents, 8334);
   assert.equal(result.totalPaidCents, 100000);

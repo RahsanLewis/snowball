@@ -20,9 +20,6 @@ export function monthsUntilTarget(target: unknown, now = new Date()): number | n
 const maxCents = 1_000_000_000_000;
 const safeCents = (value: number) => Number.isSafeInteger(value) && value >= 0 && value <= maxCents;
 const validApr = (value: number) => Number.isFinite(value) && value >= 0 && value <= 1000;
-// A 0% purchase or special rate is a promo whose end Plaid never reports; don't guess it.
-const isPromo = (rate: { type: string; apr: number }) => rate.apr === 0 && ["purchase_apr", "special"].includes(rate.type);
-const PROMO_HOLD = "has a 0% promo rate, and its statement is needed to know when the 0% ends";
 
 // One rate balance: cents owed at this APR, plus interest accrued since it was last posted.
 type Rate = { type: string; apr: number; cents: number; accrued: number };
@@ -30,8 +27,8 @@ type Debt = Omit<PlanPayment, "paymentCents" | "rates"> & {
   minimumCents: number; dueDay: number | null; closeDay: number | null; statement: StatementFacts | null; rates: Rate[];
 };
 
-// Splits a card's balance into rate balances, or explains why it can't be done without guessing
-// (including a 0% promo, which holds the estimate).
+// Splits a card's balance into rate balances, or explains why it can't be done without guessing.
+// A reported APR, a 0% promo included, is kept until the bank reports a different one.
 // Plaid's per-APR amounts are used only when they add up to the current balance; otherwise the
 // whole balance is charged the purchase APR (or the only APR the card has).
 function rateBalances(card: Card, balanceCents: number): Rate[] | string {
@@ -49,11 +46,9 @@ function rateBalances(card: Card, balanceCents: number): Rate[] | string {
       // A one-cent rounding difference goes to the largest part.
       parts[parts.indexOf(Math.max(...parts))] += difference;
       const rates = card.aprs.map((apr, i) => ({ type: apr.type, apr: apr.percentage, cents: parts[i], accrued: 0 })).filter((rate) => rate.cents > 0);
-      return rates.some(isPromo) ? PROMO_HOLD : rates;
+      return rates;
     }
   }
-  // Without amounts, any 0% promo rate may hold part of the balance.
-  if (card.aprs.some((apr) => isPromo({ type: apr.type, apr: apr.percentage }))) return PROMO_HOLD;
   const purchase = card.aprs.find((apr) => apr.type === "purchase_apr") ?? (card.aprs.length === 1 ? card.aprs[0] : null);
   if (!purchase) return "its balance can’t be matched to one of its APRs";
   return [{ type: purchase.type, apr: purchase.percentage, cents: balanceCents, accrued: 0 }];
