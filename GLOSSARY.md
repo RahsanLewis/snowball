@@ -62,7 +62,7 @@ _Avoid_: Estimated APR, calculated APR, effective rate
 
 **Refresh**:
 Reading a person's connections again from their institutions through Plaid, updating every connection's cards and access at once. A refresh can partly fail: a connection that couldn't be read keeps its earlier cards.
-_Avoid_: Sync, reload, update (that is giving more access)
+_Avoid_: Sync, reload, update
 
 **Automatic refresh**:
 A refresh Snowball starts on its own when the person opens the app or returns to it and a connection is due for refresh, instead of waiting for them to ask.
