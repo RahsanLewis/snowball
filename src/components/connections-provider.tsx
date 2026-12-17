@@ -4,7 +4,6 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState, ty
 import { usePathname, useRouter } from "next/navigation";
 import { usePlaidLink } from "react-plaid-link";
 import type { PlaidLinkOnSuccessMetadata } from "react-plaid-link";
-import { missingAccess } from "@/lib/card-facts";
 import type { BalanceChanges } from "@/lib/balance-history";
 import { anyDueForRefresh } from "@/lib/refresh";
 import { fetchJson, PAGE_LOAD_TIMEOUT_MS } from "@/lib/fetch-json";
@@ -15,17 +14,8 @@ async function api<T>(path: string, method = "GET", body?: unknown, load = false
   return fetchJson<T>(path, { method, body, ...(load ? { timeoutMs: PAGE_LOAD_TIMEOUT_MS } : {}) });
 }
 
-// One Link flow: connecting a new bank, or (with update) one step of "Update all banks", which
-// reopens Link in update mode for each bank still missing access. returnPath is where the
-// person started.
-type UpdateQueue = {
-  connectionId: string;
-  institution: string;
-  remaining: { id: string; institution: string }[];
-  updated: string[];
-  skipped: string[];
-};
-type LinkSession = { token: string; update?: UpdateQueue; returnPath: string; receivedRedirectUri?: string };
+// One Link flow for connecting a new bank. returnPath is where the person started.
+type LinkSession = { token: string; returnPath: string; receivedRedirectUri?: string };
 
 // OAuth banks send the browser away and back to /oauth, where Link must reopen with the same token.
 // The session lives in this tab's sessionStorage only for that round trip; the token can't read data by itself.
@@ -81,7 +71,6 @@ type Connections = {
   error: string;
   disabled: boolean;
   connect: () => Promise<void>;
-  updateAllBanks: () => Promise<void>;
   refresh: () => Promise<boolean>;
   disconnect: (id: string) => Promise<boolean>;
 };
@@ -192,49 +181,13 @@ export function ConnectionsProvider({ enabled, children }: { enabled: boolean; c
     return () => document.removeEventListener("visibilitychange", onVisible);
   }, [enabled, refreshIfDue]);
 
-  // Opens Link for the next bank in "Update all banks", or reports the result when none are left.
-  // A bank that can't be opened is skipped, so one failure doesn't stop the rest.
-  const nextUpdate = useCallback(async (queue: Omit<UpdateQueue, "connectionId" | "institution">, returnPath: string) => {
-    let { remaining, updated, skipped } = queue;
-    while (remaining.length) {
-      const [bank, ...rest] = remaining;
-      remaining = rest;
-      setBusy(`Opening Plaid for ${bank.institution}`);
-      try {
-        const { linkToken } = await api<{ linkToken: string }>("/api/plaid/link-token", "POST", { connectionId: bank.id });
-        startLink({ token: linkToken, returnPath, update: { connectionId: bank.id, institution: bank.institution, remaining, updated, skipped } });
-        return;
-      } catch { skipped = [...skipped, bank.institution]; }
-    }
-    setBusy(null);
-    const parts = [updated.length ? `Updated ${updated.join(", ")}.` : "", skipped.length ? `Skipped ${skipped.join(", ")}; use Update all banks to try again.` : ""];
-    setMessage({ text: parts.filter(Boolean).join(" ") || "Nothing to update.", path: path.current });
-  }, [startLink]);
-
   const finishLink = useCallback((text: string) => {
-    const session = linkRef.current;
     endLink();
-    if (session?.update) {
-      const { institution, ...queue } = session.update;
-      void nextUpdate({ ...queue, skipped: [...queue.skipped, institution] }, session.returnPath);
-      return;
-    }
     setBusy(null); setMessage({ text, path: path.current });
-  }, [endLink, nextUpdate]);
+  }, [endLink]);
 
   const linked = useCallback(async (publicToken: string | null, metadata: PlaidLinkOnSuccessMetadata) => {
-    const session = linkRef.current;
     endLink();
-    if (session?.update) {
-      // Update mode keeps the connection's token; only its saved access changes.
-      const { connectionId, institution, ...queue } = session.update;
-      setBusy(`Saving ${institution} access`);
-      let saved = false;
-      try { setData(await api<DashboardData>("/api/connections/access", "POST", { id: connectionId })); saved = true; }
-      catch { /* Plaid has the consent; a later Refresh records it. */ }
-      void nextUpdate(saved ? { ...queue, updated: [...queue.updated, institution] } : { ...queue, skipped: [...queue.skipped, institution] }, session.returnPath);
-      return;
-    }
     if (!publicToken) { setBusy(null); setError("Plaid did not return a connection token. Please connect again."); return; }
     setBusy("Saving connection");
     try {
@@ -253,13 +206,6 @@ export function ConnectionsProvider({ enabled, children }: { enabled: boolean; c
     catch (error) { setError(error instanceof Error ? error.message : "Couldn’t open Plaid."); setBusy(null); }
   }
 
-  async function updateAllBanks() {
-    setError(""); setMessage(null);
-    const remaining = data.connections.filter((connection) => missingAccess(connection).length)
-      .map((connection) => ({ id: connection.id, institution: connection.institution }));
-    await nextUpdate({ remaining, updated: [], skipped: [] }, path.current);
-  }
-
   async function update(method: "POST" | "DELETE", id?: string): Promise<boolean> {
     setBusy(method === "DELETE" ? "Disconnecting institution" : "Refreshing details"); setError(""); setMessage(null);
     try {
@@ -275,7 +221,7 @@ export function ConnectionsProvider({ enabled, children }: { enabled: boolean; c
 
   const value: Connections = {
     data, changes, loading, busy, message, error, disabled: loading || busy !== null,
-    connect, updateAllBanks, refresh: () => update("POST"), disconnect: (id) => update("DELETE", id),
+    connect, refresh: () => update("POST"), disconnect: (id) => update("DELETE", id),
   };
   return <ConnectionsContext.Provider value={value}>
     {children}

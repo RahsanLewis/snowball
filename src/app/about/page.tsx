@@ -29,7 +29,7 @@ export default function AboutPage() {
 
     <h2 id="connections">Bank connections</h2>
     <p>Snowball connects to your bank through Plaid. You sign in on Plaid’s screen or your bank’s own website, so Snowball never sees your bank password. It reads card balances, APRs, minimum payments, and due dates, and can’t move money.</p>
-    <p>When you connect a bank, Snowball asks once for everything it uses: card details, transactions (to check the interest a bank actually charges), and, where the bank offers them, the last 3 months of statements. The Cards page shows what each bank shares. Banks connected before this asked only for card details; <strong>Update all banks</strong> asks each of them for the rest, one after another. Statements open as PDFs straight from your bank through Plaid and aren’t stored.</p>
+    <p>When you connect a bank, Snowball asks once for everything it uses: card details, transactions (to check the interest a bank actually charges), and, where the bank offers them, the last 3 months of statements. Statements open as PDFs straight from your bank through Plaid and aren’t stored.</p>
     <p>Reconnecting the same institution can create duplicate cards, so disconnect the earlier connection first.</p>
 
     <h2 id="session">Sessions and storage</h2>

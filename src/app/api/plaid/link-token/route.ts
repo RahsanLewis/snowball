@@ -1,9 +1,7 @@
 import { CountryCode, CreditAccountSubtype, Products, type LinkTokenCreateRequest } from "plaid";
-import { assertSameOrigin, failure, json, readBody, RequestError } from "@/lib/http";
-import { fetchAccess, plaid } from "@/lib/plaid";
+import { assertSameOrigin, failure, json, readBody } from "@/lib/http";
+import { plaid } from "@/lib/plaid";
 import { appUrl, requireUser } from "@/lib/auth";
-import { missingAccess } from "@/lib/card-facts";
-import { accessTokenFor } from "@/lib/store";
 
 export const runtime = "nodejs";
 
@@ -20,14 +18,14 @@ function statementRange() {
   return { start_date: start.toISOString().slice(0, 10), end_date: today.toISOString().slice(0, 10) };
 }
 
-// Body {} opens Link for a new bank, asking for everything at once. Body { connectionId }
-// reopens Link in update mode for one of the person's own banks, asking only for what it
-// offers but hasn't allowed yet.
+// Opens Link for a new bank, asking for everything Snowball uses at once. Snowball never asks a
+// connected bank for more access; a bank that needs it is disconnected and connected again.
 export async function POST(request: Request) {
   try {
     assertSameOrigin(request);
     const user = await requireUser();
-    const body = await readBody(request);
+    // The body isn't used, but reading it keeps the JSON-only rule every account route follows.
+    await readBody(request);
     const options: LinkTokenCreateRequest = {
       // The Supabase user id: stable and contains no personal details.
       user: { client_user_id: user.id },
@@ -36,34 +34,17 @@ export async function POST(request: Request) {
       language: "en",
       // OAuth banks return here; the URI must also be allowed in the Plaid Dashboard.
       redirect_uri: appUrl("/oauth"),
-    };
-    if (!("connectionId" in body)) {
-      options.products = [Products.Liabilities];
-      options.account_filters = { credit: { account_subtypes: [CreditAccountSubtype.CreditCard] } };
+      products: [Products.Liabilities],
+      account_filters: { credit: { account_subtypes: [CreditAccountSubtype.CreditCard] } },
       // Optional, not required-if-supported: Plaid supports Statements only for depository accounts,
       // so for a credit-card-only link a bank that offers them (Chase) fails extraction, and a
-      // required product would fail the whole connection. Update mode can still add them later.
-      options.optional_products = [Products.Statements];
-      options.statements = statementRange();
+      // required product would fail the whole connection.
+      optional_products: [Products.Statements],
+      statements: statementRange(),
       // Consent only: Plaid bills Transactions when Snowball first uses it.
-      options.additional_consented_products = [Products.Transactions];
-      options.transactions = { days_requested: TRANSACTION_DAYS };
-    } else {
-      if (typeof body.connectionId !== "string") throw new RequestError("Choose a bank to update.");
-      const accessToken = await accessTokenFor(user.id, body.connectionId);
-      if (accessToken === null) throw new RequestError("Connection not found.", 404);
-      // Ask Plaid now rather than trusting saved access, which may be out of date.
-      const { allowed, offered } = await fetchAccess(accessToken);
-      const missing = missingAccess({ access: allowed, offered });
-      if (!missing.length) throw new RequestError("This bank already has all the access it offers.", 409);
-      options.access_token = accessToken;
-      // Plaid adds Statements after linking only as an update-mode product with a date range.
-      if (missing.includes("statements")) { options.products = [Products.Statements]; options.statements = statementRange(); }
-      if (missing.includes("transactions")) {
-        options.additional_consented_products = [Products.Transactions];
-        options.transactions = { days_requested: TRANSACTION_DAYS };
-      }
-    }
+      additional_consented_products: [Products.Transactions],
+      transactions: { days_requested: TRANSACTION_DAYS },
+    };
     const { data } = await plaid().linkTokenCreate(options);
     return json({ linkToken: data.link_token });
   } catch (error) { return failure(error); }

@@ -4,7 +4,6 @@ import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { cardKey } from "@/lib/balance-history";
-import { missingAccess } from "@/lib/card-facts";
 import { fetchJson, PAGE_LOAD_TIMEOUT_MS } from "@/lib/fetch-json";
 import { dueDate, money } from "@/lib/format";
 import { graceAtStart } from "@/lib/payoff-plan";
@@ -40,22 +39,12 @@ function derivedNote(card: Card, institution: string): string[] {
 // The reported APR a derived APR is checked against: the purchase APR, or the card's only APR.
 const comparedApr = (card: Card) => card.aprs.find((apr) => apr.type === "purchase_apr") ?? (card.aprs.length === 1 ? card.aprs[0] : undefined);
 
-const accessNames: Record<string, string> = { liabilities: "card details", transactions: "transactions", statements: "statements" };
-// The access Snowball uses, in plain words, so a person can check what each bank shares.
-function accessSummary(connection: Connection): string {
-  const allowed = ["liabilities", "transactions", "statements"].filter((product) => connection.access.includes(product)).map((product) => accessNames[product]);
-  const missing = missingAccess(connection).map((product) => accessNames[product]);
-  return [allowed.length ? `Access: ${allowed.join(", ")}` : "Access not checked yet; select Refresh", missing.length ? `not yet allowed: ${missing.join(", ")}` : ""].filter(Boolean).join(" · ");
-}
-
 export function CardList() {
-  const { data, changes, loading, disabled, connect, updateAllBanks, refresh, disconnect } = useConnections();
-  const needsUpdate = data.connections.some((connection) => missingAccess(connection).length > 0);
+  const { data, changes, loading, disabled, connect, refresh, disconnect } = useConnections();
   return <>
     <header className="page-head">
       <h1>Cards</h1>
       <div className="actions">
-        {needsUpdate && <button className="secondary" disabled={disabled} onClick={() => void updateAllBanks()}>Update all banks</button>}
         {data.connections.length > 0 && <button className="secondary" disabled={disabled} onClick={() => void refresh()}>Refresh</button>}
         <button className="primary" disabled={disabled} onClick={() => void connect()}>Connect card</button>
       </div>
@@ -68,7 +57,6 @@ export function CardList() {
           {/* Card pages hold the disconnect action; an institution without cards needs it here. */}
           {!connection.cards.length && <button className="text-button" disabled={disabled} onClick={() => void disconnect(connection.id)}>Disconnect</button>}
         </div>
-        <p className="muted access-line">{accessSummary(connection)}</p>
         {connection.error && <p className="notice error" role="alert">{connection.error}{connection.fetchedAt ? " Showing previously fetched details." : ""}</p>}
         {/* The card's link covers the whole row; the balance change is a separate button on top of it. */}
         {connection.cards.length > 0 && <ul className="rows">{connection.cards.map((card) => <li key={card.id}>
