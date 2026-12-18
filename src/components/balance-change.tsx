@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useSyncExternalStore, type CSSProperties } from "react";
+import { useSyncExternalStore } from "react";
 import { describeChange, type Comparison, type TotalComparison } from "@/lib/balance-history";
 import { money } from "@/lib/format";
 
@@ -40,18 +40,17 @@ export function useBalanceChangePrefs(): Prefs {
   return useSyncExternalStore(subscribe, readPrefs, () => DEFAULT_PREFS);
 }
 
-// A balance change ("▼ 12.3% from last month") that opens a picker for the unit. comparison:
-// this card's (or the total's) comparison with a month back; null without enough history, and
+// A balance change ("▼ 12.3% from last month") that, when selected, switches every change between
+// a percentage and an amount. comparison: this card's (or the total's) comparison with a month back; null without enough history, and
 // undefined while loading. The total also says how many cards it covers when some have no history.
 export function BalanceChange({ comparison, currency }: {
   comparison: Comparison | TotalComparison | null | undefined;
   currency: string | null;
 }) {
   const prefs = useBalanceChangePrefs();
-  const id = useId();
-  const anchor = `--change-${id.replace(/[^a-zA-Z0-9_-]/g, "")}`;
   if (comparison === undefined) return null;
   let text = "Not enough history";
+  let since = "";
   let tone = "none";
   let detail = "";
   let note = "";
@@ -63,20 +62,19 @@ export function BalanceChange({ comparison, currency }: {
     const amount = money(Math.abs(change.deltaCents) / 100, currency);
     const showPercent = prefs.unit === "percent" && change.percent !== null;
     const value = change.direction === "none" ? "No change" : `${arrow} ${showPercent ? `${Math.abs(change.percent!).toFixed(1)}%` : amount}`;
-    text = `${value} from last month`;
+    text = value;
+    since = " from last month";
     if (prefs.unit === "percent" && change.percent === null && change.direction !== "none") detail = "No percentage from a $0 balance";
   }
+  const label = `${text}${since}${detail ? `. ${detail}` : ""}${note ? `. ${note}` : ""}`;
+  const shownSince = since && <span className="change-since">{since}</span>;
+  const other: Unit = prefs.unit === "percent" ? "amount" : "percent";
   return <span className="balance-change">
-    <button type="button" className={`change-button change-${tone}`} popoverTarget={id} style={{ anchorName: anchor } as CSSProperties}
-      aria-label={`${text}${detail ? `. ${detail}` : ""}${note ? `. ${note}` : ""}. Change unit`}>
-      {text}
-    </button>
+    {/* Without a change there is nothing to switch, so it's plain text. Card rows on phones hide
+        "from last month" so long names have room; the label keeps it. */}
+    {tone === "none" ? <span className="change-value change-none">{text}{shownSince}</span>
+      : <button type="button" className={`change-value change-button change-${tone}`} aria-label={`${label}. Show as ${other === "amount" ? "an amount" : "a percentage"}`}
+        onClick={() => savePrefs({ unit: other })}>{text}{shownSince}</button>}
     {(detail || note) && <span className="muted change-note">{[detail, note].filter(Boolean).join(" · ")}</span>}
-    <span id={id} popover="auto" className="info-pop change-pop" style={{ positionAnchor: anchor } as CSSProperties}>
-      <span className="change-group" role="group" aria-label="Show as">
-        <button type="button" className="chip" aria-pressed={prefs.unit === "percent"} onClick={() => savePrefs({ unit: "percent" })}>%</button>
-        <button type="button" className="chip" aria-pressed={prefs.unit === "amount"} onClick={() => savePrefs({ unit: "amount" })}>$</button>
-      </span>
-    </span>
   </span>;
 }

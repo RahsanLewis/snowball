@@ -9,6 +9,6 @@ export function OAuthReturn() {
   const [missing, setMissing] = useState(false);
   useEffect(() => { setMissing(!savedLinkSession()); }, []);
   return missing
-    ? <p className="notice error" role="alert">This connection expired or was opened in another tab. <Link href="/">Connect again</Link> from the overview.</p>
+    ? <p className="notice error" role="alert">This connection expired or was opened in another tab. <Link href="/">Connect again</Link> from the Cards page.</p>
     : <p className="muted">Finishing with your bank…</p>;
 }

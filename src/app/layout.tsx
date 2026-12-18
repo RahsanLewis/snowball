@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { AppHeader } from "@/components/app-header";
 import { ConnectionsProvider, StatusLine } from "@/components/connections-provider";
 import { currentUser } from "@/lib/auth";
@@ -15,6 +16,7 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
     <ConnectionsProvider enabled={signedIn}>
       <AppHeader signedIn={signedIn} />
       <main className="page"><StatusLine />{children}</main>
+      <footer className="footer"><Link href="/about">About Snowball</Link></footer>
     </ConnectionsProvider>
   </body></html>;
 }

@@ -6,16 +6,16 @@ Snowball is a local web app prototype for people who want a clearer picture of t
 
 - Sign up or sign in with email and password (with email confirmation and password reset) or Google, through Supabase Auth. Cards and plans belong to the signed-in account.
 - Connect credit cards through Plaid Link and the Liabilities API, including banks that sign you in on their own website (OAuth).
-- See what matters at a glance on the overview: total USD owed, your payoff plan's monthly payment, and the next payment due.
-- See a **balance change** like "▼ 12.3% from last month" next to the total owed, each card in the Cards list, and each card page. Going down is green, going up is red. It compares today's balance with the same day a month ago. Select it to switch between a percentage and an amount; the choice applies everywhere and is remembered in this browser.
-- Browse cards by institution on the **Cards** page, and open a card for its balance, credit limit, APRs (or a derived APR, marked with a * that explains how it was worked out), minimum payment, due date, latest statement, payments since it, grace-period status, and last-fetched time.
+- See what matters at a glance on the **Cards** home page: total USD owed, the next payment due, your payoff plan's monthly payment, and every card grouped by institution.
+- See a **balance change** like "▼ 12.3% from last month" next to the total owed, each card in the list, and each card page. Going down is green, going up is red. It compares today's balance with the same day a month ago. Select any of them to switch them all between a percentage and an amount; the choice is remembered in this browser. On phones, card rows leave out "from last month".
+- Open a card for its balance, credit limit, APRs (or a derived APR, marked with a * that explains how it was worked out), minimum payment, due date, latest statement, payments since it, grace-period status, and last-fetched time.
 - Connecting a bank asks once for card details, transactions, and (where the bank offers them) statements. Snowball never asks a connected bank for more access, and no page shows what each bank shares; refresh still saves it, and it decides whether transactions are read and statements listed. Statements a bank shares are listed on the card page and open as PDFs streamed from Plaid, never stored; card pages never ask for statements, and Snowball never asks anyone to upload one.
 - Refresh available details and disconnect institutions (with confirmation) with all their linked cards.
 - Card details refresh on their own: when you open Snowball or return to its tab and any bank is **due for refresh** (its last refresh attempt, successful or not, was more than 12 hours ago), every bank is refreshed in the background while the saved details stay on screen with an "Updating card details…" status. A failed attempt also waits 12 hours; **Refresh** still works anytime.
 - Calculate an Avalanche payoff plan on the **Plan** page by choosing a payoff month and year.
-- Review the estimated monthly payment, interest, total paid, and first-month allocations; adjust the timeframe and recalculate before saving.
+- See the estimated monthly payment, interest, total paid, and first-month allocations update as you pick each month, then save the one that fits.
 - Find calculation assumptions, data notes, and session limitations on the **About** page and in small (i) and * info pop-ups instead of on the main screens.
-- Use a minimal, responsive interface with automatic light and dark mode.
+- Use a minimal, Apple-style interface: one narrow column of grouped lists on every screen size, a header that stays in view, system fonts, and automatic light and dark mode. It respects the system's reduced-motion and reduced-transparency settings.
 
 ## Tech Stack
 
@@ -118,15 +118,15 @@ The tables (`plaid_items`, `payoff_plans`, `account_locks`) have row-level secur
 
 ## Usage
 
-1. Open the app and select **Create account** (email and password, then confirm through the emailed link) or **Continue with Google**. Signed-out visitors to private pages are sent to **Sign in** and returned afterwards. Use the header to move between **Overview**, **Cards**, **Plan**, **About** (the **?** icon), and **Account**, where you can change your password or sign out.
-2. Select **Connect credit card** on the overview (or **Connect card** on the Cards page), choose your bank, and sign in through Plaid. For OAuth banks, Plaid sends you to the bank's website and back to `/oauth`, where Link reopens to finish; the link token is kept in this tab's session storage only for that round trip. Snowball never sees your bank password.
-3. The overview shows the total owed, your payoff plan, and the next payment due. Open **Cards** and select a card to review its balance, APR categories, minimum payment, and due date.
+1. Open the app and select **Create account** (email and password, then confirm through the emailed link) or **Continue with Google**. Signed-out visitors to private pages are sent to **Sign in** and returned afterwards. Use the header to switch between **Cards** (the home page) and **Plan**, and its person icon for **Account**, where you can change your password, open **About**, or sign out. **About** is also linked at the bottom of every page.
+2. Select **Connect credit card** (or **Connect card**, once you have one), choose your bank, and sign in through Plaid. For OAuth banks, Plaid sends you to the bank's website and back to `/oauth`, where Link reopens to finish; the link token is kept in this tab's session storage only for that round trip. Snowball never sees your bank password.
+3. The Cards page shows the total owed, the next payment due, your payoff plan, and your cards. Select a card to review its balance, APR categories, minimum payment, and due date.
 4. Select **Refresh** on the Cards page to fetch the data currently available from Plaid.
 5. To remove an institution's Plaid Item and all its cards from your account, open one of its cards and select **Disconnect**, then confirm. An institution that returned no cards shows **Disconnect** on the Cards page instead. Connections stay saved across server restarts until you disconnect them.
 
 ### Payoff plan calculator
 
-Connect your cards, open **Plan**, and select **Set up plan**. Use the year arrows or year dropdown, then choose a month from the grid (for example, November 2027). The selected date and number of months away appear beneath it. Unavailable months are disabled. Tab into the month grid and use arrow keys to select a month; Space or Enter selects the focused month. Then select **Calculate payment**. Review the estimated monthly payment, interest, total paid, target month, and first-month payment allocation. Use **Change month** to explore a different payment, or **Save plan** to keep the reviewed estimate. There is no manual budget entry or method selector: plans always use **Avalanche**.
+Connect your cards and open **Plan**. Without a saved plan the month picker shows right away; with one, the page opens on that plan, and **Change month** shows the picker. Use the year arrows or year dropdown, then choose a month from the grid (for example, November 2027). The selected date and number of months away appear beneath it. Unavailable months are disabled. Tab into the month grid and use arrow keys to select a month; Space or Enter selects the focused month. Each pick calculates right away and shows the estimated monthly payment, interest, total paid, target month, and first-month payment allocation. The browser sends one calculation at a time and only the latest pick counts; calculating waits while cards refresh. Select **Save plan** to keep the estimate shown, or **Cancel** to return to the saved plan. Nothing is saved until then, and **Save plan** stays off until the estimate matches the selected month. There is no manual budget entry or method selector: plans always use **Avalanche**.
 
 The calculator splits each card's balance into rate balances and simulates the plan day by day in cents, as card issuers charge interest. Each rate balance accrues APR ÷ 365 daily, compounding, from the day after the calculation. Each month, each card is paid on its due day: its minimum goes to its lowest-APR rate balance first, and the rest of the budget goes to the highest-APR rate balance across all cards, paid on that card's due day. Money freed by paying off a balance goes to the next one. The server searches for the lowest constant monthly payment that clears all modeled balances within the timeframe while covering minimums. The final payment may be smaller. Minimum payments can cause payoff earlier than the requested target. Equal APRs preserve institution/card order.
 
@@ -159,9 +159,9 @@ Loading your connections, saved plan, or a card's statements gives up after 30 s
 
 If `TOKEN_ENCRYPTION_KEY` changes or is lost, stored tokens can't be decrypted. Refresh then marks those connections with an error, and **Disconnect** removes them from Snowball with a warning that they couldn't be revoked at Plaid; remove leftover Items through the Plaid Dashboard or API. If saving a newly linked connection fails, Snowball revokes it at Plaid and asks you to try again.
 
-Debt fields depend on the institution. Missing values display as “Not provided”; zero is preserved. The overview sums only returned USD balances and shows how many cards are included. After a refresh error, it can include previously fetched data. Refreshing does not guarantee live institution data; the timestamp records when this app fetched details.
+Debt fields depend on the institution. Missing values display as “Not provided”; zero is preserved. The total owed sums only returned USD balances and shows how many cards are included. After a refresh error, it can include previously fetched data. Refreshing does not guarantee live institution data; the timestamp records when this app fetched details.
 
-Reconnecting the same institution can create duplicate Items/cards and double-count balances. Disconnect the earlier connection first. Returning from an OAuth bank in a different tab or browser can't resume Link; connect again from the overview. A bank connected before Snowball asked for transactions and statements must be disconnected and connected again to share them, which also removes its balance history. Snowball lists and opens statements but doesn't read them yet, and plans a 0% promo rate as lasting until the bank reports a new rate. Automatic refresh happens only while Snowball is open, since it runs locally; Plaid webhooks, account deletion, issuer-specific minimum-payment formulas, and payment scheduling are future work.
+Reconnecting the same institution can create duplicate Items/cards and double-count balances. Disconnect the earlier connection first. Returning from an OAuth bank in a different tab or browser can't resume Link; connect again from the Cards page. A bank connected before Snowball asked for transactions and statements must be disconnected and connected again to share them, which also removes its balance history. Snowball lists and opens statements but doesn't read them yet, and plans a 0% promo rate as lasting until the bank reports a new rate. Automatic refresh happens only while Snowball is open, since it runs locally; Plaid webhooks, account deletion, issuer-specific minimum-payment formulas, and payment scheduling are future work.
 
 See the [Plaid Quickstart](https://plaid.com/docs/quickstart/), [Liabilities documentation](https://plaid.com/docs/liabilities/), and [OAuth guide](https://plaid.com/docs/link/oauth/) for integration details.
 
@@ -190,29 +190,29 @@ snowball/
 │   │   │   ├── callback/route.ts        # Finishes Google sign-in
 │   │   │   └── confirm/route.ts         # Email confirmation and reset links
 │   │   ├── about/page.tsx               # Assumptions, data, bank connections, and account notes
-│   │   ├── account/page.tsx             # Email, sign-in method, change password, sign out
+│   │   ├── account/page.tsx             # Email, sign-in method, change password, About, sign out
 │   │   ├── cards/
-│   │   │   ├── page.tsx                 # Cards grouped by institution
+│   │   │   ├── page.tsx                 # Redirects older /cards links home
 │   │   │   └── [id]/page.tsx            # One card's details and disconnect
 │   │   ├── oauth/page.tsx               # Return page for OAuth banks; Link resumes here
 │   │   ├── plan/page.tsx                # Payoff plan calculator
 │   │   ├── globals.css                  # Design tokens, light/dark themes, components
-│   │   ├── layout.tsx                   # Header, status line, shared connection state
-│   │   └── page.tsx                     # Overview, or landing when signed out
+│   │   ├── layout.tsx                   # Header, status line, footer, shared connection state
+│   │   └── page.tsx                     # Cards home page, or landing when signed out
 │   ├── db/
 │   │   ├── client.ts                    # Server-only Postgres connection (Drizzle)
 │   │   └── schema.ts                    # Tables, row-level security, foreign keys
 │   ├── components/
-│   │   ├── app-header.tsx               # Navigation and account link
+│   │   ├── app-header.tsx               # Cards and Plan switcher, account link
 │   │   ├── auth-form.tsx                # Shared sign-in form and Google button
-│   │   ├── balance-change.tsx           # Balance change label, time-frame and unit picker
-│   │   ├── cards.tsx                    # Card list, card detail, access prompts, statements
+│   │   ├── balance-change.tsx           # Balance change label that switches between % and $
+│   │   ├── cards.tsx                    # Card groups, card detail, statements
 │   │   ├── connections-provider.tsx     # Shared connections, Plaid Link (and OAuth resume), status messages
-│   │   ├── dashboard.tsx                # Overview: total, plan summary, next payment
+│   │   ├── dashboard.tsx                # Cards home page: total, next payment, plan summary, cards
 │   │   ├── info-tip.tsx                 # (i) and * info pop-ups
 │   │   ├── landing.tsx                  # Signed-out home
 │   │   ├── oauth-return.tsx             # OAuth return status, or an expired-connection message
-│   │   └── payoff-plan.tsx              # Timeframe calculator, saved estimate, plan summary
+│   │   └── payoff-plan.tsx              # Month picker with live estimates, saved plan, plan summary
 │   ├── proxy.ts                         # Session refresh and private-page redirects
 │   └── lib/
 │       ├── auth.ts                      # Current user, redirect safety, auth error messages
@@ -235,6 +235,8 @@ snowball/
 │       ├── refresh.test.cjs             # Due-for-refresh rule tests
 │       ├── statement-access.ts          # Ownership and access check for statement routes
 │       ├── statements-api.test.cjs      # Statement list and PDF route tests
+│       ├── latest-only.ts               # Runs one request at a time, keeping only the latest
+│       ├── latest-only.test.cjs         # Rapid, failed, and canceled request tests
 │       ├── payoff-plan.ts               # Rate balances, holds, allocation, and daily payoff simulation
 │       ├── payoff-plan.test.cjs         # Calculator and ranking tests
 │       ├── payoff-plan-api.test.cjs     # API, sign-in requirement, and user isolation tests
@@ -244,7 +246,7 @@ snowball/
 │       ├── test-db.cjs                  # Test helper: PGlite with the real migrations
 │       ├── supabase/server.ts           # Server-only Supabase client
 │       ├── summary.ts                   # Total owed and next payment due
-│       ├── summary.test.cjs             # Overview summary tests
+│       ├── summary.test.cjs             # Total owed and next payment tests
 │       └── types.ts
 ├── docs/agents/                     # Agent skill settings: issue tracker, triage labels, domain docs
 ├── drizzle/                         # SQL migrations (0001 removes Sandbox data) and snapshots
@@ -271,7 +273,7 @@ Before each commit, review this README and update it when changes affect feature
 
 ### Review and verification
 
-Automated tests cover origin validation, payoff calculations (hand-worked daily-interest examples, due-day timing, rate balances, the issuer payment rule, 0% APRs planned like any other, and missing-APR holds), interest rounding, minimums, Avalanche allocations, grace periods and trailing interest, derived APRs (worked cycles rebuilt from the statement balance, ignoring activity after the close, back-to-back cycle confirmation within 0.03 points, same-day and next-day purchase timing, keeping the last confirmed APR after a rate change or when statement facts are missing, the timing conflict rule, cycles without a real start, the history window, keep-on-no-interest, and the cross-check), statement activity, 730-day transaction history requests, saving derived APRs only with transaction access, input validation and ordering, signed-in-only, user-isolated plan and connection API behavior, connect/refresh/disconnect failure handling, balance history (worked rebuilds from transactions and from the latest statement's balance, pending and short-history handling, the one-month comparison with month clamping, the recorded-day tolerance, totals over cards with history, $0 baselines, recorded days winning over rebuilt ones, owner-only reads, row-level security, and deletion on disconnect), automatic refresh (the 12-hour due-for-refresh rule, no Plaid calls when nothing is due, refreshing every bank once one is due, failed attempts waiting 12 hours, and the Refresh button ignoring it), the per-user account lock, Production-only public tokens, the OAuth redirect URI, link tokens that always ask for everything at once (never update mode), saved access, statement listing and PDF streaming (owner only, never cached), the Sandbox cleanup migration, sign-in redirect safety and error messages, overview totals and next-payment selection, display formatting, access-token encryption (tampering, wrong keys, and tokens moved between users are rejected; tokens are encrypted at rest), and browser API requests (server error messages, the 30-second page-load timeout, network failures, and no timeout on writes). There are no automated React component tests; check UI behavior, HTTPS, and the OAuth return in a browser walkthrough. API tests fake Plaid and Supabase sign-in, and run Snowball's real migration and queries against PGlite (in-memory Postgres); they don't contact Plaid, Supabase, or your database. Developer review remains required.
+Automated tests cover origin validation, payoff calculations (hand-worked daily-interest examples, due-day timing, rate balances, the issuer payment rule, 0% APRs planned like any other, and missing-APR holds), interest rounding, minimums, Avalanche allocations, grace periods and trailing interest, derived APRs (worked cycles rebuilt from the statement balance, ignoring activity after the close, back-to-back cycle confirmation within 0.03 points, same-day and next-day purchase timing, keeping the last confirmed APR after a rate change or when statement facts are missing, the timing conflict rule, cycles without a real start, the history window, keep-on-no-interest, and the cross-check), statement activity, 730-day transaction history requests, saving derived APRs only with transaction access, input validation and ordering, signed-in-only, user-isolated plan and connection API behavior, connect/refresh/disconnect failure handling, balance history (worked rebuilds from transactions and from the latest statement's balance, pending and short-history handling, the one-month comparison with month clamping, the recorded-day tolerance, totals over cards with history, $0 baselines, recorded days winning over rebuilt ones, owner-only reads, row-level security, and deletion on disconnect), automatic refresh (the 12-hour due-for-refresh rule, no Plaid calls when nothing is due, refreshing every bank once one is due, failed attempts waiting 12 hours, and the Refresh button ignoring it), the per-user account lock, Production-only public tokens, the OAuth redirect URI, link tokens that always ask for everything at once (never update mode), saved access, statement listing and PDF streaming (owner only, never cached), the Sandbox cleanup migration, sign-in redirect safety and error messages, the total owed and next-payment selection, display formatting, the one-at-a-time calculation queue (rapid picks, failures, and canceling), access-token encryption (tampering, wrong keys, and tokens moved between users are rejected; tokens are encrypted at rest), and browser API requests (server error messages, the 30-second page-load timeout, network failures, and no timeout on writes). There are no automated React component tests; check UI behavior, HTTPS, and the OAuth return in a browser walkthrough. API tests fake Plaid and Supabase sign-in, and run Snowball's real migration and queries against PGlite (in-memory Postgres); they don't contact Plaid, Supabase, or your database. Developer review remains required.
 
 Available checks, subject to the approval workflow:
 
