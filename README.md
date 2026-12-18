@@ -7,6 +7,7 @@ Snowball is a local web app prototype for people who want a clearer picture of t
 - Sign up or sign in with email and password (with email confirmation and password reset) or Google, through Supabase Auth. Cards and plans belong to the signed-in account.
 - Connect credit cards through Plaid Link and the Liabilities API, including banks that sign you in on their own website (OAuth).
 - See what matters at a glance on the **Cards** home page: total USD owed, the next payment due, your payoff plan's monthly payment, and every card grouped by institution.
+- Sort the cards by balance, APR, or payment due date in one list across banks, and reverse the order with the arrow. The APR is the one the payoff plan uses, and the APR or due date appears on each row. Cards without a value to sort by (such as a past due date or nothing owed, when sorting by due date) stay at the bottom. The choice is remembered in this browser; choose **Bank** to group them again.
 - See a **balance change** like "▼ 12.3% from last month" next to the total owed, each card in the list, and each card page. Going down is green, going up is red. It compares today's balance with the same day a month ago. Select any of them to switch them all between a percentage and an amount; the choice is remembered in this browser. On phones, card rows leave out "from last month".
 - Open a card for its balance, credit limit, APRs (or a derived APR, marked with a * that explains how it was worked out), minimum payment, due date, latest statement, payments since it, grace-period status, and last-fetched time.
 - Connecting a bank asks once for card details, transactions, and (where the bank offers them) statements. Snowball never asks a connected bank for more access, and no page shows what each bank shares; refresh still saves it, and it decides whether transactions are read and statements listed. Statements a bank shares are listed on the card page and open as PDFs streamed from Plaid, never stored; card pages never ask for statements, and Snowball never asks anyone to upload one.
@@ -206,7 +207,7 @@ snowball/
 │   │   ├── app-header.tsx               # Cards and Plan switcher, account link
 │   │   ├── auth-form.tsx                # Shared sign-in form and Google button
 │   │   ├── balance-change.tsx           # Balance change label that switches between % and $
-│   │   ├── cards.tsx                    # Card groups, card detail, statements
+│   │   ├── cards.tsx                    # Card list and sorting, card detail, statements
 │   │   ├── connections-provider.tsx     # Shared connections, Plaid Link (and OAuth resume), status messages
 │   │   ├── dashboard.tsx                # Cards home page: total, next payment, plan summary, cards
 │   │   ├── info-tip.tsx                 # (i) and * info pop-ups
@@ -233,6 +234,8 @@ snowball/
 │       ├── plaid.ts                     # Production client, field mapping, access, statements, transactions
 │       ├── refresh.ts                   # When a connection is due for refresh (12 hours since its last attempt)
 │       ├── refresh.test.cjs             # Due-for-refresh rule tests
+│       ├── sort-cards.ts                # Card sorting rules and the remembered choice's format
+│       ├── sort-cards.test.cjs          # Sort order, missing values, and remembered choice tests
 │       ├── statement-access.ts          # Ownership and access check for statement routes
 │       ├── statements-api.test.cjs      # Statement list and PDF route tests
 │       ├── latest-only.ts               # Runs one request at a time, keeping only the latest

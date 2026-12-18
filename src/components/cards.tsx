@@ -2,11 +2,13 @@
 
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { cardKey } from "@/lib/balance-history";
 import { fetchJson, PAGE_LOAD_TIMEOUT_MS } from "@/lib/fetch-json";
 import { dueDate, money } from "@/lib/format";
 import { graceAtStart } from "@/lib/payoff-plan";
+import { formatSort, parseSort, SORT_KEYS, sortCards, sortDetail, type CardSort, type SortKey } from "@/lib/sort-cards";
+import { dateKey } from "@/lib/summary";
 import type { Card, Connection, StatementSummary } from "@/lib/types";
 import { BalanceChange } from "./balance-change";
 import { useConnections } from "./connections-provider";
@@ -45,29 +47,95 @@ function aprLabel(type: string): string {
   return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
-// Every card, grouped by institution, for the home page.
-export function CardGroups() {
-  const { data, changes, disabled, disconnect } = useConnections();
-  return <>{data.connections.map((connection) => <section key={connection.id} className="group" aria-labelledby={`institution-${connection.id}`}>
+// The chosen sort, remembered in this browser. If it can't be saved, it applies for this visit only.
+const SORT_KEY = "snowball.cardSort";
+const SORT_LABELS: Record<SortKey, string> = { bank: "Bank", balance: "Balance", apr: "APR", due: "Due date" };
+const sortListeners = new Set<() => void>();
+let unsavedSort: string | null = null;
+
+function readSort(): string | null {
+  if (unsavedSort !== null) return unsavedSort;
+  try { return window.localStorage.getItem(SORT_KEY); } catch { return null; }
+}
+function saveSort(sort: CardSort) {
+  const raw = formatSort(sort);
+  try { window.localStorage.setItem(SORT_KEY, raw); unsavedSort = null; } catch { unsavedSort = raw; }
+  sortListeners.forEach((listener) => listener());
+}
+function subscribeSort(listener: () => void) {
+  sortListeners.add(listener);
+  const onStorage = (event: StorageEvent) => { if (event.key === SORT_KEY) listener(); };
+  window.addEventListener("storage", onStorage);
+  return () => { sortListeners.delete(listener); window.removeEventListener("storage", onStorage); };
+}
+
+function SortControl({ sort }: { sort: CardSort }) {
+  const [first, last] = sort.key === "due" ? ["Soonest first", "Latest first"] : ["Highest first", "Lowest first"];
+  const [current, other] = sort.reversed ? [last, first] : [first, last];
+  const ascending = (sort.key === "due") !== sort.reversed;
+  return <div className="sort">
+    <label htmlFor="card-sort">Sort by</label>
+    <select id="card-sort" value={sort.key} onChange={(event) => saveSort({ key: event.target.value as SortKey, reversed: false })}>
+      {SORT_KEYS.map((key) => <option key={key} value={key}>{SORT_LABELS[key]}</option>)}
+    </select>
+    {sort.key !== "bank" && <button type="button" className="sort-order" title={current} aria-label={`${current}. Switch to ${other.toLowerCase()}`}
+      onClick={() => saveSort({ ...sort, reversed: !sort.reversed })}><span aria-hidden="true">{ascending ? "↑" : "↓"}</span></button>}
+  </div>;
+}
+
+// One card's row. details: what the muted line under its name says.
+// The card's link covers the whole row; the balance change is a separate button on top of it.
+function CardRow({ connection, card, details }: { connection: Connection; card: Card; details: (string | null)[] }) {
+  const { changes } = useConnections();
+  const line = details.filter(Boolean).join(" · ");
+  return <li>
+    <div className="row">
+      <span className="row-main"><Link className="row-title row-link" href={cardHref(card.id)}>{card.name}</Link>{line && <span className="muted">{line}</span>}</span>
+      <span className="row-side">
+        <span className="amount">{money(card.balance, card.currency)}</span>
+        <BalanceChange comparison={changes?.cards[cardKey(connection.id, card.id)]} currency={card.currency} />
+      </span>
+      <span className="chev" aria-hidden="true">›</span>
+    </div>
+  </li>;
+}
+
+const maskLabel = (card: Card) => card.mask && `•••• ${card.mask}`;
+
+// An institution's heading, any problem with it, and its cards unless they're listed elsewhere.
+function InstitutionGroup({ connection, showCards }: { connection: Connection; showCards: boolean }) {
+  const { disabled, disconnect } = useConnections();
+  return <section className="group" aria-labelledby={`institution-${connection.id}`}>
     <div className="group-head">
       <h3 id={`institution-${connection.id}`}>{connection.institution}</h3>
       {/* Card pages hold the disconnect action; an institution without cards needs it here. */}
       {!connection.cards.length && <button className="text-button" disabled={disabled} onClick={() => void disconnect(connection.id)}>Disconnect</button>}
     </div>
     {connection.error && <p className="notice error" role="alert">{connection.error}{connection.fetchedAt ? " Showing previously fetched details." : ""}</p>}
-    {/* The card's link covers the whole row; the balance change is a separate button on top of it. */}
-    {connection.cards.length > 0 && <ul className="rows">{connection.cards.map((card) => <li key={card.id}>
-      <div className="row">
-        <span className="row-main"><Link className="row-title row-link" href={cardHref(card.id)}>{card.name}</Link>{card.mask && <span className="muted">•••• {card.mask}</span>}</span>
-        <span className="row-side">
-          <span className="amount">{money(card.balance, card.currency)}</span>
-          <BalanceChange comparison={changes?.cards[cardKey(connection.id, card.id)]} currency={card.currency} />
-        </span>
-        <span className="chev" aria-hidden="true">›</span>
-      </div>
-    </li>)}</ul>}
+    {showCards && connection.cards.length > 0 && <ul className="rows">
+      {connection.cards.map((card) => <CardRow key={card.id} connection={connection} card={card} details={[maskLabel(card)]} />)}
+    </ul>}
     {!connection.cards.length && !connection.error && <p className="notice">No credit cards were returned for this connection.</p>}
-  </section>)}</>;
+  </section>;
+}
+
+// Every card for the home page: grouped by institution, or sorted in one list. The sorted list
+// keeps the groups of institutions that have a problem or no cards, above it.
+export function CardGroups() {
+  const { data } = useConnections();
+  const saved = parseSort(useSyncExternalStore(subscribeSort, readSort, () => null));
+  const sortable = data.connections.reduce((count, connection) => count + connection.cards.length, 0) > 1;
+  const grouped = !sortable || saved.key === "bank";
+  const today = dateKey(new Date());
+  return <>
+    {sortable && <SortControl sort={saved} />}
+    {data.connections.filter((connection) => grouped || connection.error || !connection.cards.length)
+      .map((connection) => <InstitutionGroup key={connection.id} connection={connection} showCards={grouped} />)}
+    {!grouped && <ul className="rows" aria-label={`Cards sorted by ${saved.key === "apr" ? "APR" : SORT_LABELS[saved.key].toLowerCase()}`}>
+      {sortCards(data.connections, saved, today).map(({ card, connection }) => <CardRow key={cardKey(connection.id, card.id)} connection={connection} card={card}
+        details={[connection.institution, maskLabel(card), sortDetail(card, saved.key, today)]} />)}
+    </ul>}
+  </>;
 }
 
 export function CardDetail() {
