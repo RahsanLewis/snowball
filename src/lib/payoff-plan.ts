@@ -54,6 +54,15 @@ function rateBalances(card: Card, balanceCents: number): Rate[] | string {
   return [{ type: purchase.type, apr: purchase.percentage, cents: balanceCents, accrued: 0 }];
 }
 
+// The APR a plan ranks the card by: the highest one charged on its balance. With nothing owed, or
+// an unknown balance, it's the purchase APR (or the only one). Null when plans couldn't tell either.
+export function plannedApr(card: Card): number | null {
+  const cents = card.balance !== null && Number.isFinite(card.balance) ? Math.round(card.balance * 100) : 0;
+  const rates = cents > 0 ? rateBalances(card, cents)
+    : rateBalances({ ...card, aprs: card.aprs.map((apr) => ({ ...apr, balance: null })) }, 0);
+  return typeof rates === "string" ? null : Math.max(...rates.map((rate) => rate.apr));
+}
+
 function dayOfMonth(date: string | null | undefined): number | null {
   const day = date && /^\d{4}-\d{2}-(\d{2})$/.exec(date)?.[1];
   return day && Number(day) >= 1 && Number(day) <= 31 ? Number(day) : null;
