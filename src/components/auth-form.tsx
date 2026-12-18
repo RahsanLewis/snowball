@@ -9,7 +9,7 @@ type Field = { name: string; label: string; type: "email" | "password"; autoComp
 
 function Submit({ label }: { label: string }) {
   const { pending } = useFormStatus();
-  return <button className="primary wide" disabled={pending}>{pending ? "One moment…" : label}</button>;
+  return <button className="primary large wide" disabled={pending}>{pending ? "One moment…" : label}</button>;
 }
 
 // One layout for every sign-in form. Errors come from the server, already safe to show.
@@ -39,5 +39,5 @@ export function GoogleButton({ action, next }: { action: (form: FormData) => Pro
 
 function GoogleSubmit() {
   const { pending } = useFormStatus();
-  return <button className="secondary wide" disabled={pending}>{pending ? "Opening Google…" : "Continue with Google"}</button>;
+  return <button className="secondary large wide" disabled={pending}>{pending ? "Opening Google…" : "Continue with Google"}</button>;
 }

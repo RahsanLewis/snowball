@@ -39,39 +39,35 @@ function derivedNote(card: Card, institution: string): string[] {
 // The reported APR a derived APR is checked against: the purchase APR, or the card's only APR.
 const comparedApr = (card: Card) => card.aprs.find((apr) => apr.type === "purchase_apr") ?? (card.aprs.length === 1 ? card.aprs[0] : undefined);
 
-export function CardList() {
-  const { data, changes, loading, disabled, connect, refresh, disconnect } = useConnections();
-  return <>
-    <header className="page-head">
-      <h1>Cards</h1>
-      <div className="actions">
-        {data.connections.length > 0 && <button className="secondary" disabled={disabled} onClick={() => void refresh()}>Refresh</button>}
-        <button className="primary" disabled={disabled} onClick={() => void connect()}>Connect card</button>
+// "balance_transfer_apr" reads as "Balance transfer APR".
+function aprLabel(type: string): string {
+  const words = type.replaceAll("_", " ").replace(/\bapr\b/i, "APR");
+  return words.charAt(0).toUpperCase() + words.slice(1);
+}
+
+// Every card, grouped by institution, for the home page.
+export function CardGroups() {
+  const { data, changes, disabled, disconnect } = useConnections();
+  return <>{data.connections.map((connection) => <section key={connection.id} className="group" aria-labelledby={`institution-${connection.id}`}>
+    <div className="group-head">
+      <h3 id={`institution-${connection.id}`}>{connection.institution}</h3>
+      {/* Card pages hold the disconnect action; an institution without cards needs it here. */}
+      {!connection.cards.length && <button className="text-button" disabled={disabled} onClick={() => void disconnect(connection.id)}>Disconnect</button>}
+    </div>
+    {connection.error && <p className="notice error" role="alert">{connection.error}{connection.fetchedAt ? " Showing previously fetched details." : ""}</p>}
+    {/* The card's link covers the whole row; the balance change is a separate button on top of it. */}
+    {connection.cards.length > 0 && <ul className="rows">{connection.cards.map((card) => <li key={card.id}>
+      <div className="row">
+        <span className="row-main"><Link className="row-title row-link" href={cardHref(card.id)}>{card.name}</Link>{card.mask && <span className="muted">•••• {card.mask}</span>}</span>
+        <span className="row-side">
+          <span className="amount">{money(card.balance, card.currency)}</span>
+          <BalanceChange comparison={changes?.cards[cardKey(connection.id, card.id)]} currency={card.currency} />
+        </span>
+        <span className="chev" aria-hidden="true">›</span>
       </div>
-    </header>
-    {loading ? <p className="muted" role="status">Loading…</p> : !data.connections.length
-      ? <p className="muted">No cards connected yet.</p>
-      : data.connections.map((connection) => <section key={connection.id} className="group" aria-labelledby={`institution-${connection.id}`}>
-        <div className="group-head">
-          <h2 id={`institution-${connection.id}`}>{connection.institution}</h2>
-          {/* Card pages hold the disconnect action; an institution without cards needs it here. */}
-          {!connection.cards.length && <button className="text-button" disabled={disabled} onClick={() => void disconnect(connection.id)}>Disconnect</button>}
-        </div>
-        {connection.error && <p className="notice error" role="alert">{connection.error}{connection.fetchedAt ? " Showing previously fetched details." : ""}</p>}
-        {/* The card's link covers the whole row; the balance change is a separate button on top of it. */}
-        {connection.cards.length > 0 && <ul className="rows">{connection.cards.map((card) => <li key={card.id}>
-          <div className="row linked-row">
-            <span className="row-main"><Link className="row-title row-link" href={cardHref(card.id)}>{card.name}</Link>{card.mask && <span className="muted">•••• {card.mask}</span>}</span>
-            <span className="row-side">
-              <span className="amount">{money(card.balance, card.currency)}</span>
-              <BalanceChange comparison={changes?.cards[cardKey(connection.id, card.id)]} currency={card.currency} />
-            </span>
-            <span className="chev" aria-hidden="true">›</span>
-          </div>
-        </li>)}</ul>}
-        {!connection.cards.length && !connection.error && <p className="muted">No credit cards were returned for this connection.</p>}
-      </section>)}
-  </>;
+    </li>)}</ul>}
+    {!connection.cards.length && !connection.error && <p className="notice">No credit cards were returned for this connection.</p>}
+  </section>)}</>;
 }
 
 export function CardDetail() {
@@ -90,52 +86,67 @@ export function CardDetail() {
     setLeaving(true);
     const ok = await disconnect(connection.id);
     dialog.current?.close();
-    if (ok) router.push("/cards"); else setLeaving(false);
+    if (ok) router.push("/"); else setLeaving(false);
   }
 
   if (loading || leaving) return <p className="muted" role="status">{leaving ? "Disconnecting…" : "Loading…"}</p>;
   if (!connection || !card) return <>
-    <Link className="back" href="/cards">← Cards</Link>
+    <Link className="back" href="/"><span aria-hidden="true">‹</span> Cards</Link>
     <h1 className="page-title">Card not found</h1>
-    <p className="muted">It may have been disconnected, or the server restarted.</p>
+    <p className="muted subtitle">It may have been disconnected, or the server restarted.</p>
   </>;
 
   return <>
-    <Link className="back" href="/cards">← Cards</Link>
-    <h1 className="page-title">{card.name}</h1>
-    <p className="muted subtitle">{connection.institution}{card.mask ? ` · •••• ${card.mask}` : ""}</p>
+    <Link className="back" href="/"><span aria-hidden="true">‹</span> Cards</Link>
     <section className="hero">
-      <p className="label">Current balance</p>
-      <p className="hero-amount">{money(card.balance, card.currency)}</p>
+      <h1 className="page-title">{card.name}</h1>
+      <p className="muted">{connection.institution}{card.mask ? ` · •••• ${card.mask}` : ""}</p>
+      <p className="hero-amount"><span className="sr-only">Current balance </span>{money(card.balance, card.currency)}</p>
       <BalanceChange comparison={changes?.cards[cardKey(connection.id, card.id)]} currency={card.currency} />
     </section>
     {connection.error && <p className="notice error" role="alert">{connection.error}{connection.fetchedAt ? " Showing previously fetched details." : ""}</p>}
-    <dl className="details">
-      <div><dt>Minimum payment</dt><dd>{money(card.minimumPayment, card.currency)}</dd></div>
-      <div><dt>Payment due</dt><dd>{dueDate(card.dueDate)}</dd></div>
-      <div><dt>Credit limit</dt><dd>{money(card.creditLimit, card.currency)}</dd></div>
-      <div><dt>APR</dt><dd>{card.aprs.length ? <span className="apr-list">{card.aprs.map((apr, index) =>
-        <span key={`${apr.type}-${index}`}>{apr.percentage.toLocaleString("en-US")}%
+    <section className="group">
+      <div className="group-head"><h2>Payment</h2></div>
+      <dl className="details">
+        <div><dt>Payment due</dt><dd>{dueDate(card.dueDate)}</dd></div>
+        <div><dt>Minimum payment</dt><dd>{money(card.minimumPayment, card.currency)}</dd></div>
+      </dl>
+    </section>
+    <section className="group">
+      <div className="group-head"><h2>Rates and limit</h2></div>
+      <dl className="details">
+        {card.aprs.map((apr, index) => <div key={`${apr.type}-${index}`}><dt>{aprLabel(apr.type)}</dt><dd>
+          {apr.percentage.toLocaleString("en-US")}%
           {apr === comparedApr(card) && card.derivedApr?.matchesPlaid === false && <InfoTip mark="*" label="Why this APR may be off">
             The interest {connection.institution} charged recently works out to {card.derivedApr.percentage.toLocaleString("en-US")}% APR, which doesn’t match the APR it reports. Plans use the reported APR.
           </InfoTip>}
-          <small>{apr.type.replaceAll("_", " ")}{typeof apr.balance === "number" ? ` · on ${money(apr.balance, card.currency)}` : ""}</small></span>)}</span>
-        : card.derivedApr ? <span>{card.derivedApr.percentage.toLocaleString("en-US")}%<InfoTip mark="*" label="How this APR was worked out">
+          {typeof apr.balance === "number" && <small>on {money(apr.balance, card.currency)}</small>}
+        </dd></div>)}
+        {!card.aprs.length && <div><dt>APR</dt><dd>{card.derivedApr ? <>{card.derivedApr.percentage.toLocaleString("en-US")}%<InfoTip mark="*" label="How this APR was worked out">
           {derivedNote(card, connection.institution).map((line) => <span key={line} className="info-line">{line}</span>)}
-        </InfoTip></span>
-        : "Not provided"}</dd></div>
-      {card.statement?.closedOn && <div><dt>Last statement</dt><dd>{dueDate(card.statement.closedOn)} · {money(card.statement.balance, card.currency)}</dd></div>}
-      {typeof card.statement?.paidSince === "number" && <div><dt>Paid since statement</dt><dd>{money(card.statement.paidSince, card.currency)}</dd></div>}
-      {graceLabel(card) && <div><dt>Grace period</dt><dd>{graceLabel(card)}</dd></div>}
-      <div><dt>Last fetched</dt><dd>{connection.fetchedAt ? new Date(connection.fetchedAt).toLocaleString() : "Not yet"}</dd></div>
-    </dl>
+        </InfoTip></> : "Not provided"}</dd></div>}
+        {graceLabel(card) && <div><dt>Grace period</dt><dd>{graceLabel(card)}</dd></div>}
+        <div><dt>Credit limit</dt><dd>{money(card.creditLimit, card.currency)}</dd></div>
+      </dl>
+    </section>
+    {(card.statement?.closedOn || typeof card.statement?.paidSince === "number") && <section className="group">
+      <div className="group-head"><h2>Latest statement</h2></div>
+      <dl className="details">
+        {card.statement?.closedOn && <>
+          <div><dt>Closed</dt><dd>{dueDate(card.statement.closedOn)}</dd></div>
+          <div><dt>Balance</dt><dd>{money(card.statement.balance, card.currency)}</dd></div>
+        </>}
+        {typeof card.statement?.paidSince === "number" && <div><dt>Paid since</dt><dd>{money(card.statement.paidSince, card.currency)}</dd></div>}
+      </dl>
+    </section>}
     <Statements connection={connection} card={card} />
-    <button className="danger-text" disabled={disabled} onClick={() => dialog.current?.showModal()}>Disconnect {connection.institution}</button>
+    <button className="row-button danger-text" disabled={disabled} onClick={() => dialog.current?.showModal()}>Disconnect {connection.institution}</button>
+    <p className="footnote">Last fetched: {connection.fetchedAt ? new Date(connection.fetchedAt).toLocaleString() : "not yet"}</p>
     <dialog ref={dialog} aria-labelledby="disconnect-title">
       <h2 id="disconnect-title">Disconnect {connection.institution}?</h2>
       <p className="muted">This removes {connection.cards.length === 1 ? "this card" : `all ${connection.cards.length} cards from this institution`} from Snowball. You can connect again later.</p>
       <div className="actions">
-        <button className="text-button" disabled={disabled} onClick={() => dialog.current?.close()}>Cancel</button>
+        <button className="secondary" disabled={disabled} onClick={() => dialog.current?.close()}>Cancel</button>
         <button className="danger" disabled={disabled} onClick={() => void confirmDisconnect()}>Disconnect</button>
       </div>
     </dialog>
@@ -163,15 +174,15 @@ function Statements({ connection, card }: { connection: Connection; card: Card }
   }, [allowed, connection.id, card.id]);
 
   if (!allowed) return null;
-  return <section className="statements">
-    <h2>Statements</h2>
+  return <section className="group">
+    <div className="group-head"><h2>Statements</h2></div>
     {error ? <p className="notice error" role="alert">{error}</p>
       : statements === null ? <p className="muted" role="status">Loading statements…</p>
       : !statements.length ? <p className="muted">{connection.institution} didn’t provide statements for this card.</p>
       : <ul className="rows">{statements.map((statement) => <li key={statement.id}>
         <a className="row" href={`/api/statements/${encodeURIComponent(connection.id)}/${encodeURIComponent(statement.id)}`} target="_blank" rel="noopener noreferrer">
           <span className="row-main"><span className="row-title">{monthName(statement)}</span>{statement.datePosted && <span className="muted">Posted {dueDate(statement.datePosted)}</span>}</span>
-          <span className="chev" aria-hidden="true">PDF ›</span>
+          <span className="muted">PDF</span><span className="chev" aria-hidden="true">›</span>
         </a>
       </li>)}</ul>}
   </section>;
