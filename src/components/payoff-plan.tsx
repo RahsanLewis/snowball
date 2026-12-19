@@ -81,20 +81,15 @@ function PaymentLabel() {
 
 const PaymentAmount = ({ plan }: { plan: Estimate }) => <>{dollars(plan.monthlyBudgetCents)}<span className="per"> / month</span></>;
 
-// What a plan pays in total, and how its first month is split between cards.
-function EstimateDetails({ plan }: { plan: Estimate }) {
-  return <>
-    <dl className="details group">
-      <div><dt>Total paid</dt><dd>{dollars(plan.totalPaidCents)}</dd></div>
-    </dl>
-    <section className="group">
-      <div className="group-head"><h2>First month</h2></div>
-      <ul className="rows">{plan.initialPayments.map((payment) => <li key={`${payment.connectionId}:${payment.cardId}`}><div className="row">
-        <span className="row-main"><span className="row-title">{payment.name}</span><span className="muted">{payment.mask ? `•••• ${payment.mask} · ` : ""}{rateSummary(payment)}</span></span>
-        <span className="amount">{dollars(payment.paymentCents)}</span>
-      </div></li>)}</ul>
-    </section>
-  </>;
+// How a plan's first month is split between cards, closed until someone asks for it.
+function FirstMonth({ plan }: { plan: Estimate }) {
+  return <details className="disclosure group">
+    <summary>First month by card</summary>
+    <ul className="rows">{plan.initialPayments.map((payment) => <li key={`${payment.connectionId}:${payment.cardId}`}><div className="row">
+      <span className="row-main"><span className="row-title">{payment.name}</span><span className="muted">{payment.mask ? `•••• ${payment.mask} · ` : ""}{rateSummary(payment)}</span></span>
+      <span className="amount">{dollars(payment.paymentCents)}</span>
+    </div></li>)}</ul>
+  </details>;
 }
 
 function useSavedPlan(connections: Connection[]) {
@@ -161,6 +156,19 @@ function PaymentInput({ cents, onCommit, disabled }: { cents: number; onCommit: 
   </p>;
 }
 
+// Why paying more than the highest payment doesn't help.
+function whyHighest(model: PayoffModel): string {
+  const { startMonth, initialPayments } = model.estimate(model.highestCents);
+  const amount = shortDollars(model.highestCents);
+  if (model.earliestMonth === addMonths(startMonth, 1)) return `${amount} pays off everything in the first month.`;
+  const rates = initialPayments.flatMap((payment) => payment.rates);
+  const unpaid = rates.reduce((sum, rate) => sum + rate.balanceCents, 0) > model.highestCents;
+  const interestFree = rates.filter((rate) => rate.apr === 0).length;
+  return [`${amount} pays off everything that costs you interest in the first month.`,
+    unpaid && interestFree > 0 && `Paying more would only clear your 0% ${interestFree === 1 ? "balance" : "balances"} sooner.`,
+    `You’d still finish in ${monthLabel(model.earliestMonth)}, because the last interest posts on a later statement.`].filter(Boolean).join(" ");
+}
+
 function PaymentSlider({ model, cents, valueText, onChange, disabled }: {
   model: PayoffModel; cents: number; valueText: string; onChange: (cents: number) => void; disabled: boolean;
 }) {
@@ -180,12 +188,15 @@ function PaymentSlider({ model, cents, valueText, onChange, disabled }: {
       onChange={(event) => onChange(paymentAt(Number(event.target.value), model))} onKeyDown={onKeyDown} />
     {goodValue !== null && goodValue !== cents && <span className="slider-mark" aria-hidden="true" style={{ "--at": positionFor(goodValue, model) / SLIDER_MAX } as CSSProperties} />}
     </div>
-    <div className="slider-ends muted" aria-hidden="true"><span>{shortDollars(model.lowestCents)} lowest</span><span>{shortDollars(model.highestCents)} highest</span></div>
-    {goodValue !== null && <p className="good-value">
-      <button type="button" className="text-button" disabled={disabled} onClick={() => onChange(goodValue)}>Good value: {shortDollars(goodValue)}</button>
-      <span className="muted">At least half goes to your debt.</span>
-      <InfoTip label="What good value means">Below this, most of each payment goes to interest at first, so small cuts can add years. Paying more still saves interest, but each extra dollar saves less time. A rule of thumb, not advice. <Link href="/about#estimates">How estimates work</Link></InfoTip>
-    </p>}
+    <div className="slider-ends muted">
+      <span><span className="sr-only">Lowest payment </span>{shortDollars(model.lowestCents)}</span>
+      {goodValue !== null && <span className="good-value">
+        <span className="good-value-dot" aria-hidden="true" />
+        <button type="button" className="text-button" disabled={disabled} onClick={() => onChange(goodValue)}>Good value {shortDollars(goodValue)}</button>
+        <InfoTip label="What good value means">From here up, at least half of each payment goes to your debt. Below it, most goes to interest at first, so small cuts can add years. Paying more still saves interest, but each extra dollar saves less time. A rule of thumb, not advice. <Link href="/about#estimates">How estimates work</Link></InfoTip>
+      </span>}
+      <span><span className="sr-only">Highest payment </span>{shortDollars(model.highestCents)} <InfoTip label="Why the slider stops here">{whyHighest(model)}</InfoTip></span>
+    </div>
   </div>;
 }
 
@@ -248,7 +259,7 @@ export function PayoffPlanPanel() {
     if (typed === null) { setNote("Enter a dollar amount, such as 500."); return; }
     choose(clampPayment(typed, model));
     if (typed < model.lowestCents) setNote(`${shortDollars(model.lowestCents)} is the lowest payment that covers your minimums and clears the debt.`);
-    if (typed > model.highestCents) setNote(`Paying more than ${shortDollars(model.highestCents)} a month wouldn’t save any time or interest.`);
+    if (typed > model.highestCents) setNote(`${shortDollars(model.highestCents)} is the most that helps.`);
   }
   function pickMonth(month: string) {
     const payment = model?.paymentFor(month);
@@ -281,9 +292,9 @@ export function PayoffPlanPanel() {
       : loadError ? <p className="notice error" role="alert">Couldn’t load your plan. Reload this page to try again.</p>
       : model && estimate && cents !== null ? <>
         {saved.needsRecalculation && <p className="notice">Your previous plan needs to be recalculated. Choose a payment and save it.</p>}
-        {outdated && plan && kept && <p className="notice">Your card details or the month have changed since this plan was saved. {kept.monthlyBudgetCents === plan.monthlyBudgetCents
-          ? `At ${shortDollars(kept.monthlyBudgetCents)} a month, you’d be debt-free by ${monthLabel(kept.estimatedPayoffMonth)}${kept.estimatedPayoffMonth === plan.estimatedPayoffMonth ? ", as before" : ` instead of ${monthLabel(plan.estimatedPayoffMonth)}`}.`
-          : `Your saved ${shortDollars(plan.monthlyBudgetCents)} a month is now ${kept.monthlyBudgetCents > plan.monthlyBudgetCents ? "below the lowest" : "above the highest useful"} payment, ${shortDollars(kept.monthlyBudgetCents)}.`} Save to update it.</p>}
+        {outdated && plan && kept && <p className="notice">Your card details changed since you saved. {kept.monthlyBudgetCents === plan.monthlyBudgetCents
+          ? kept.estimatedPayoffMonth === plan.estimatedPayoffMonth ? `You’re still debt-free by ${monthLabel(kept.estimatedPayoffMonth)}.` : `You’d now be debt-free by ${monthLabel(kept.estimatedPayoffMonth)}, not ${monthLabel(plan.estimatedPayoffMonth)}.`
+          : `${shortDollars(plan.monthlyBudgetCents)} a month is now ${kept.monthlyBudgetCents > plan.monthlyBudgetCents ? "too low" : "more than helps"}, so the plan moves to ${shortDollars(kept.monthlyBudgetCents)}.`} Save to update.</p>}
         <section className="hero planner">
           <PaymentLabel />
           <PaymentInput cents={cents} onCommit={commitTyped} disabled={saving} />
@@ -296,19 +307,21 @@ export function PayoffPlanPanel() {
               <span className="tile-value">{monthLabel(estimate.estimatedPayoffMonth)}</span>
             </button>
             <div className="tile">
-              <span className="tile-label">Estimated interest</span>
+              <span className="tile-label"><span>Estimated interest <InfoTip label="Savings and total paid">
+                {comparison && <span className="info-line">{comparison}</span>}
+                <span className="info-line">You’d pay {dollars(estimate.totalPaidCents)} in total.</span>
+              </InfoTip></span></span>
               <span className="tile-value">{dollars(estimate.interestCents)}</span>
             </div>
           </div>
           {picking && <PayoffMonthPicker id={pickerId} model={model} value={estimate.estimatedPayoffMonth} onChange={pickMonth} disabled={saving} />}
-          {comparison && <p className="comparison">{comparison}</p>}
           {!unchanged && <div className="actions">
             <button className="primary" disabled={saving || connectionsBusy !== null} onClick={() => void save()}>{saving ? "Saving…" : "Save plan"}</button>
             {plan && chosen !== null && <button className="secondary" disabled={saving} onClick={cancel}>Cancel</button>}
           </div>}
         </section>
         {problem && <p className="notice error" role="alert">{problem}</p>}
-        <EstimateDetails plan={estimate} />
+        <FirstMonth plan={estimate} />
       </>
       : <>
         <p className="notice error" role="alert">{modelError}</p>
@@ -318,7 +331,7 @@ export function PayoffPlanPanel() {
             <p className="hero-amount"><PaymentAmount plan={plan} /></p>
             <p className="muted">Your saved plan, debt-free by {monthLabel(plan.estimatedPayoffMonth)}. It can’t be updated until the problem above is fixed.</p>
           </section>
-          <EstimateDetails plan={plan} />
+          <FirstMonth plan={plan} />
         </>}
       </>}
     {connections.some((connection) => connection.error) && <p className="notice">Some card details couldn’t refresh, so this plan may use earlier balances, APRs, and minimums.</p>}
