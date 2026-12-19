@@ -21,8 +21,20 @@ A calculated monthly payment and payoff outcome shown for review, not yet saved.
 _Avoid_: Preview plan, quote
 
 **Payoff plan**:
-The estimate a person chose to save. It is out of date when its cards or start month no longer match the current ones.
+The estimate a person chose to save. It holds on to its monthly payment: when balances or rates change, the payoff month moves, not the payment. It is out of date when its cards or start month no longer match the current ones.
 _Avoid_: Saved estimate, stale plan, budget
+
+**Monthly payment**:
+The fixed amount a person puts toward all their cards together each month. A person chooses it directly, or picks a payoff month and gets the lowest payment that meets it.
+_Avoid_: Budget, contribution
+
+**Payoff month**:
+The month in which every card is paid off, including any trailing interest. It always follows from the monthly payment.
+_Avoid_: Target month, deadline
+
+**Minimum-payment plan**:
+The estimate at the lowest monthly payment that covers every card's minimum and still clears the debt. Other estimates are compared with it.
+_Avoid_: Baseline, do-nothing plan
 
 **Access**:
 What a person has allowed Snowball to read from a connection's institution through Plaid: card details, transactions, or statements. Each kind is allowed separately.

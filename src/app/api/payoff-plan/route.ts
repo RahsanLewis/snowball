@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
+import { isDeepStrictEqual } from "node:util";
 import { assertSameOrigin, failure, json, readBody, RequestError } from "@/lib/http";
-import { calculatePlan, monthKey, monthsUntilTarget } from "@/lib/payoff-plan";
+import { monthKey, payoffModel, reviewedFigures } from "@/lib/payoff-plan";
 import { requireUser } from "@/lib/auth";
 import { getPayoffPlan, listConnections, savePayoffPlan, withAccountLock } from "@/lib/store";
 import type { Connection } from "@/lib/types";
@@ -15,9 +16,6 @@ function fingerprint(connections: Connection[]) {
       ({ id, name, mask, balance, currency, minimumPayment, dueDate, aprs, derivedApr: derivedApr?.percentage ?? null, statement: statement ?? null })),
   })))).digest("hex");
 }
-function quoteFor(estimate: unknown) {
-  return createHash("sha256").update(JSON.stringify(estimate)).digest("hex");
-}
 
 export async function GET() {
   try {
@@ -30,28 +28,29 @@ export async function GET() {
   } catch (error) { return failure(error); }
 }
 
+// Saves a plan at the chosen monthly payment. Everything saved is calculated here, from the saved
+// cards; the figures the person reviewed only have to match it.
 export async function POST(request: Request) {
   try {
     assertSameOrigin(request);
     const body = await readBody(request);
-    const now = new Date();
-    const duration = monthsUntilTarget(body.targetMonth, now);
-    if (!Object.keys(body).every((key) => ["action", "targetMonth", "quote"].includes(key))
-      || !["preview", "save"].includes(body.action as string) || duration === null) {
-      throw new RequestError("Choose a payoff month after the current month and within the next 100 years.");
+    const payment = body.monthlyBudgetCents;
+    if (!Object.keys(body).every((key) => ["monthlyBudgetCents", "reviewed"].includes(key))
+      || typeof payment !== "number" || !Number.isSafeInteger(payment) || payment <= 0) {
+      throw new RequestError("Choose a monthly payment. If this page has been open a while, reload it first.");
     }
     const user = await requireUser();
     return await withAccountLock(user.id, async () => {
       const connections = await listConnections(user.id);
-      let result;
-      try { result = calculatePlan(connections, duration, now); }
+      let estimate;
+      try { estimate = payoffModel(connections, new Date()).estimate(payment); }
       catch (error) { throw new RequestError(error instanceof Error ? error.message : "Couldn’t calculate your plan."); }
-      const estimate = { ...result, sourceFingerprint: fingerprint(connections) };
-      const quote = quoteFor(estimate);
-      if (body.action === "preview") return json({ estimate, quote });
-      if (body.quote !== quote) throw new RequestError("Your card details or calculation month changed. Recalculate and review the updated payment before saving.", 409);
-      await savePayoffPlan(user.id, estimate);
-      return json({ plan: estimate, stale: false, needsRecalculation: false });
+      if (!isDeepStrictEqual(body.reviewed, reviewedFigures(estimate))) {
+        throw new RequestError("Your card details or the date changed since this page loaded. Reload the page and review the updated plan before saving.", 409);
+      }
+      const plan = { ...estimate, sourceFingerprint: fingerprint(connections) };
+      await savePayoffPlan(user.id, plan);
+      return json({ plan, stale: false, needsRecalculation: false });
     });
   } catch (error) { return failure(error); }
 }

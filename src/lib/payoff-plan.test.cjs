@@ -1,6 +1,6 @@
 const assert = require("node:assert/strict");
 const { test } = require("node:test");
-const { calculatePlan, addMonths, graceAtStart, monthsUntilTarget } = require("./payoff-plan.ts");
+const { calculatePlan, addMonths, clampPayment, graceAtStart, monthsUntilTarget, movePayment, parsePayment, paymentAt, payoffModel, positionFor, SLIDER_MAX } = require("./payoff-plan.ts");
 
 const card = (id, balance, apr, limit) => ({ id, name: id, mask: null, balance, creditLimit: limit, currency: "USD", minimumPayment: 25, dueDate: null, aprs: apr === null ? [] : [{ percentage: apr, type: "purchase_apr" }] });
 const connections = [{ id: "one", institution: "One", cards: [card("large", 4000, 25, 10000), card("small", 900, 15, 1000)] }, { id: "two", institution: "Two", cards: [card("middle", 2000, 30, 5000)] }];
@@ -232,4 +232,116 @@ test("target month validation handles year boundaries, UTC, and supported limits
   assert.equal(monthsUntilTarget("2027-02", boundary), 1);
   const duration = monthsUntilTarget("2027-11", date);
   assert.equal(calculatePlan(connections, duration, date).targetMonth, "2027-11");
+});
+
+const slider = (cards) => payoffModel([{ id: "one", institution: "Bank", cards }], now);
+
+test("a monthly payment gives a payoff month and interest; paying more is never later or costlier", () => {
+  // Same cards as the hand-worked Avalanche example: 10063 a month finishes in January with 125 of interest.
+  const low = { ...card("low", 100, 6, 1000), minimumPayment: 10 };
+  const high = { ...card("high", 100, 12, 1000), minimumPayment: 10 };
+  const result = slider([low, high]).estimate(10063);
+  assert.deepEqual([result.estimatedPayoffMonth, result.interestCents, result.totalPaidCents], ["2027-01", 125, 20125]);
+  assert.equal(result.targetMonth, "2027-01");
+  assert.deepEqual(result, model([low, high], 2));
+  const sweep = payoffModel(connections, now);
+  let previous = sweep.estimate(sweep.lowestCents);
+  for (let cents = sweep.lowestCents; cents <= sweep.highestCents; cents += 2500) {
+    const next = sweep.estimate(cents);
+    assert.equal(next.monthlyBudgetCents, cents);
+    assert.ok(next.estimatedPayoffMonth <= previous.estimatedPayoffMonth && next.interestCents <= previous.interestCents);
+    previous = next;
+  }
+});
+
+test("payments run from the minimums to where paying more stops helping, in whole dollars", () => {
+  const { lowestCents, highestCents, earliestMonth, latestMonth, estimate } = slider([{ ...card("a", 1000, 20, 2000), minimumPayment: 30.4 }, { ...card("b", 500, 10, 2000), minimumPayment: 20.1 }]);
+  assert.equal(lowestCents, 5100, "5050 of minimums rounds up");
+  assert.equal(highestCents % 100, 0);
+  assert.equal(estimate(lowestCents).estimatedPayoffMonth, latestMonth);
+  assert.equal(estimate(highestCents).estimatedPayoffMonth, earliestMonth);
+  assert.ok(highestCents >= 150000, "reaches the full balance");
+  assert.ok(estimate(highestCents - 100).interestCents > estimate(highestCents).interestCents, "a dollar less costs more interest");
+  assert.ok(earliestMonth < latestMonth);
+  for (const cents of [lowestCents - 1, highestCents + 1, 0, -1, 6000.5, NaN, Infinity, "6000"]) assert.throws(() => estimate(cents), /Choose a monthly payment/);
+  assert.equal(estimate(6050).monthlyBudgetCents, 6050, "plans saved to the cent before still calculate");
+});
+
+test("minimums that never clear the debt start the range at the least payment that does", () => {
+  for (const minimumPayment of [0, 10]) {
+    // Interest is nearly 25 a month once the first payment lands, so 24 a month never clears it.
+    const debt = { ...card("slow", 1000, 30, 2000), minimumPayment };
+    const result = slider([debt]);
+    const exact = model([debt], 1200).monthlyBudgetCents;
+    assert.ok(exact > 2400 && exact <= 2500, String(exact));
+    assert.equal(result.lowestCents, 2500);
+    assert.ok(monthsUntilTarget(result.latestMonth, now) <= 1200);
+  }
+});
+
+test("a picked month gives the lowest whole-dollar payment that finishes in it, and back", () => {
+  const result = payoffModel(connections, now);
+  let reachable = 0;
+  for (let month = result.earliestMonth; month <= result.latestMonth; month = addMonths(month, 1)) {
+    const payment = result.paymentFor(month);
+    if (payment === null) continue;
+    reachable++;
+    assert.equal(payment % 100, 0);
+    assert.equal(result.estimate(payment).estimatedPayoffMonth, month);
+    if (payment > result.lowestCents) assert.ok(result.estimate(payment - 100).estimatedPayoffMonth > month);
+    const exact = calculatePlan(connections, monthsUntilTarget(month, now), now).monthlyBudgetCents;
+    assert.equal(payment, Math.max(result.lowestCents, Math.ceil(exact / 100) * 100));
+  }
+  assert.ok(reachable > 12);
+  assert.equal(result.paymentFor(result.latestMonth), result.lowestCents);
+  assert.ok(result.paymentFor(result.earliestMonth) <= result.highestCents);
+});
+
+test("months no payment can finish in are unavailable", () => {
+  const result = payoffModel(connections, now);
+  for (const month of [addMonths(result.earliestMonth, -1), addMonths(result.latestMonth, 1), "2026-11", "2020-01", "2027-13", ""]) assert.equal(result.paymentFor(month), null);
+  // A minimum of 60 on 100 leaves only whole-dollar payments that finish in one or two months.
+  const small = slider([{ ...card("small", 100, 1, 2000), minimumPayment: 60 }]);
+  assert.deepEqual([small.lowestCents, small.latestMonth, small.paymentFor("2027-02")], [6000, "2027-01", null]);
+});
+
+test("a 0% card costs no interest at any payment, and a tiny debt has a single payment", () => {
+  const free = slider([card("free", 1000, 0, 2000)]);
+  assert.deepEqual([free.lowestCents, free.highestCents, free.earliestMonth], [2500, 100000, "2026-12"]);
+  assert.equal(free.estimate(free.lowestCents).interestCents, 0);
+  const tiny = slider([{ ...card("tiny", 0.01, 1, 100), minimumPayment: 0 }]);
+  assert.deepEqual([tiny.lowestCents, tiny.highestCents], [100, 100]);
+  assert.equal(positionFor(100, tiny), 0);
+  assert.throws(() => slider([]), /no debt/);
+  assert.throws(() => slider([{ ...card("bad", 100, 20, 1000), minimumPayment: null }]), /minimum payment missing/);
+});
+
+test("slider positions give lower payments more room, stop at round amounts, and reach both ends", () => {
+  const range = { lowestCents: 37000, highestCents: 1240000 };
+  assert.deepEqual([paymentAt(0, range), paymentAt(SLIDER_MAX, range)], [37000, 1240000]);
+  assert.deepEqual([paymentAt(-5, range), paymentAt(SLIDER_MAX + 5, range)], [37000, 1240000]);
+  assert.deepEqual([positionFor(37000, range), positionFor(1240000, range)], [0, SLIDER_MAX]);
+  assert.ok(paymentAt(SLIDER_MAX / 2, range) < 250000, "half the track covers the lower fifth of payments");
+  let previous = 0;
+  for (let position = 1; position < SLIDER_MAX; position++) {
+    const cents = paymentAt(position, range);
+    assert.ok(cents >= previous);
+    assert.equal(cents % (cents < 100000 ? 500 : cents < 500000 ? 1000 : 5000), 0);
+    assert.equal(paymentAt(positionFor(cents, range), range), cents, "a stop stays put");
+    previous = cents;
+  }
+});
+
+test("keys move to the next round amount and stay in range", () => {
+  const range = { lowestCents: 37300, highestCents: 1240000 };
+  assert.deepEqual([movePayment(37300, 1, range), movePayment(37500, 1, range), movePayment(50200, -1, range)], [37500, 38000, 50000]);
+  assert.deepEqual([movePayment(100000, 1, range), movePayment(100000, -1, range)], [101000, 99500]);
+  assert.deepEqual([movePayment(37500, -1, range), movePayment(37300, -1, range), movePayment(1240000, 1, range)], [37300, 37300, 1240000]);
+  assert.equal(movePayment(50000, 10, range), 55000);
+  assert.deepEqual([clampPayment(1, range), clampPayment(50000, range), clampPayment(2000000, range)], [37300, 50000, 1240000]);
+});
+
+test("typed payments round up to whole dollars; anything else is refused", () => {
+  assert.deepEqual(["437", "$1,250", " 437.20 ", "437.", "0"].map(parsePayment), [43700, 125000, 43800, 43700, 0]);
+  for (const text of ["", "abc", "-5", "1e3", "4.3.7", "$", "1234567890123"]) assert.equal(parsePayment(text), null);
 });

@@ -7,7 +7,7 @@ export default function AboutPage() {
 
     <h2 id="estimates">How estimates work</h2>
     <p>Payoff plans use the <strong>Avalanche</strong> method. Each month, every card receives its reported minimum payment on its due day, and the remaining money goes to the balance with the highest APR. When a balance is paid off, its money moves to the next one.</p>
-    <p>Snowball finds the lowest constant monthly payment that clears all balances by the month you choose, from next month up to 100 years ahead. The final payment may be smaller, and minimum payments can clear debt before your target.</p>
+    <p>You choose one monthly payment for all your cards, and Snowball works out the month you’d be debt-free and the interest you’d pay. Choose a month instead, and it finds the lowest whole-dollar payment that finishes then. Payments range from the least that covers your minimums and clears the debt to the point where paying more saves neither time nor interest. The final payment may be smaller.</p>
     <ul>
       <li>Interest is charged daily, as card issuers do: APR ÷ 365 each day, compounding. It’s added to the balance when each card’s statement closes, so interest from before your last payment shows up on the next statement (trailing interest). Rates don’t change.</li>
       <li>A card in its grace period is charged no interest while each statement is paid in full by its due date. Snowball counts a card as in grace only when its latest statement charged no interest and is paid in full. Missing one full payment ends grace; it returns after two statements in a row are paid in full.</li>
@@ -19,13 +19,13 @@ export default function AboutPage() {
       <li>Payments start next month, on each card’s due day. Interest also builds up until then. The plan assumes no new purchases, fees, or missed payments.</li>
       <li>Every card with a balance needs a USD balance, an APR, and a minimum payment, or Snowball can’t give a complete estimate.</li>
     </ul>
-    <p>Results are estimates, not guarantees. Snowball doesn’t schedule or make payments. A longer timeframe lowers the monthly payment but usually increases interest.</p>
+    <p>Results are estimates, not guarantees. Snowball doesn’t schedule or make payments. A lower monthly payment takes longer and usually costs more interest.</p>
 
     <h2 id="data">Your card data</h2>
     <p>Balances, APRs, minimum payments, and due dates come from Plaid. Details an institution doesn’t provide are shown as “Not provided.” The total owed includes only USD balances.</p>
     <p>Refreshing fetches the details Plaid currently has, which may not be a live bank update. When you open Snowball or come back to it and a bank hasn’t been refreshed for more than 12 hours, Snowball refreshes all your banks on its own while showing the saved details. A failed attempt counts too, so it waits another 12 hours before trying again; select Refresh on the Cards page to try sooner. If a refresh fails, Snowball keeps showing the previously fetched details and says so. Each card page shows when its details were last fetched.</p>
     <p>Next to the total owed and each card, a balance change such as “▼ 12.3% from last month” compares today’s balance with the same day a month ago (a month before the 31st is the month’s last day). Going down is green and going up is red. Select it to switch between a percentage and an amount; the choice applies everywhere and is remembered in this browser. For banks that share transactions, earlier balances are worked out backward through each posted transaction, from the latest statement’s balance for days up to its close and from today’s balance after it, for as far back as the bank shares them (up to about 2 years); they aren’t checked against statements, so a bank with missing transactions can show a wrong change. Snowball also saves every card’s balance on each day it refreshes, and those days are used as fetched. A card without a balance for that day shows “Not enough history,” and the total then covers only the cards that have one. When the earlier balance was $0, the change is shown as an amount. Disconnecting a bank deletes its balance history.</p>
-    <p>A saved plan is flagged for recalculation when card details or the calendar month change.</p>
+    <p>A saved plan is flagged when card details or the calendar month change. It keeps its monthly payment, so the Plan page shows the new debt-free month for you to review and save.</p>
 
     <h2 id="connections">Bank connections</h2>
     <p>Snowball connects to your bank through Plaid. You sign in on Plaid’s screen or your bank’s own website, so Snowball never sees your bank password. It reads card balances, APRs, minimum payments, and due dates, and can’t move money.</p>

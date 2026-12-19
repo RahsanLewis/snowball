@@ -19,7 +19,7 @@ const hooks = registerHooks({
   },
 });
 const route = require("../app/api/payoff-plan/route.ts");
-const { addMonths, monthKey } = require("./payoff-plan.ts");
+const { monthKey, payoffModel, reviewedFigures } = require("./payoff-plan.ts");
 const store = require("./store.ts");
 hooks.deregister();
 
@@ -34,8 +34,12 @@ test("calculator API computes server-side, protects review, and isolates users",
   await testDb.addUser(userA);
   await testDb.addUser(userB);
   t.after(async () => { if (previous === undefined) delete process.env.APP_ORIGIN; else process.env.APP_ORIGIN = previous; delete globalThis.__payoffTestAuth; await testDb.close(); });
-  const targetMonth = addMonths(monthKey(new Date()), 12);
-  const input = { action: "preview", targetMonth };
+  // What the Plan page does: calculate from the signed-in user's cards, then send the payment and the figures reviewed.
+  const review = async (monthlyBudgetCents = 9000) => {
+    const estimate = payoffModel(await store.listConnections(user)).estimate(monthlyBudgetCents);
+    return { estimate, body: { monthlyBudgetCents, reviewed: reviewedFigures(estimate) } };
+  };
+  const input = { monthlyBudgetCents: 9000, reviewed: {} };
   const request = (body = input, extra = {}) => new Request("http://127.0.0.1:3000/api/payoff-plan", { method: "POST", headers: { origin: "http://127.0.0.1:3000", host: "127.0.0.1:3000", "content-type": "application/json", ...extra }, body: JSON.stringify(body) });
   const debt = { id: "card", name: "Test card", mask: "1234", balance: 1000, currency: "USD", creditLimit: 2000, minimumPayment: 25, aprs: [{ percentage: 0, type: "purchase_apr" }] };
   const setDebt = (changes) => store.saveCards(userA, "bank", { cards: [{ ...debt, ...changes }], fetchedAt: "2026-11-27T12:00:00.000Z" });
@@ -44,59 +48,66 @@ test("calculator API computes server-side, protects review, and isolates users",
   assert.equal(signedOutGet.status, 401);
   assert.equal(JSON.stringify(await signedOutGet.json()).includes("plan"), false);
   assert.equal((await route.POST(request(input, { origin: "https://foreign.example" }))).status, 403);
-  assert.equal((await route.POST(request({ ...input, targetMonth: "2027-13" }))).status, 400);
+  assert.equal((await route.POST(request({ ...input, monthlyBudgetCents: "9000" }))).status, 400);
   assert.equal((await route.POST(request(input, { "content-type": "text/plain" }))).status, 400);
   assert.equal((await route.POST(request())).status, 401);
-  assert.equal((await route.POST(request({ ...input, action: "save", quote: "anything" }))).status, 401);
   user = userA;
   assert.deepEqual(await (await route.GET()).json(), { plan: null, stale: false, needsRecalculation: false }, "rejected and signed-out requests never write account data");
   assert.deepEqual(await store.listConnections(userA), []);
   await store.addConnection(userA, { id: "bank", institution: "Bank", accessToken: "synthetic-private-token" });
   await setDebt({});
-  const zero = await route.POST(request());
+  const zero = await route.POST(request((await review()).body));
   assert.equal(zero.status, 200, "a reported 0% purchase APR is planned like any other APR");
-  await store.saveCards(userA, "bank", { cards: [{ ...debt, aprs: [{ percentage: 12, type: "purchase_apr" }] }], fetchedAt: "2026-11-27T12:00:00.000Z" });
-  const response = await route.POST(request());
+  assert.equal((await zero.json()).plan.interestCents, 0);
+  await setInterestDebt({});
+  const { estimate, body: save } = await review();
+  const before = await store.getPayoffPlan(userA);
+  for (const payment of [0, -9000, 90.5, 2 ** 53, null, "9000", undefined]) {
+    assert.equal((await route.POST(request({ ...save, monthlyBudgetCents: payment }))).status, 400);
+  }
+  for (const payment of [2400, 200000]) assert.equal((await route.POST(request({ ...save, monthlyBudgetCents: payment }))).status, 400, "outside the payments a plan can have");
+  for (const field of [{ method: "thaw" }, { interestCents: 1 }, { sourceFingerprint: "forged" }, { action: "save" }, { targetMonth: "2027-12" }]) assert.equal((await route.POST(request({ ...save, ...field }))).status, 400);
+  assert.equal((await route.POST(request({ ...save, monthlyBudgetCents: 9500 }))).status, 409, "a payment other than the one reviewed");
+  for (const forged of [{ interestCents: 1 }, { totalPaidCents: 1 }, { payoffMonth: "2027-01" }, { startMonth: "2020-01" }, { firstMonthCents: [1] }, { extra: 1 }]) {
+    assert.equal((await route.POST(request({ ...save, reviewed: { ...save.reviewed, ...forged } }))).status, 409);
+  }
+  for (const reviewed of [undefined, null, "forged", {}]) assert.equal((await route.POST(request({ ...save, reviewed }))).status, 409);
+  assert.deepEqual(await store.getPayoffPlan(userA), before, "a refused save never changes the plan");
+  const response = await route.POST(request(save));
   assert.equal(response.status, 200);
   assert.equal(response.headers.get("cache-control"), "no-store");
-  const preview = await response.json();
-  // 12 payments of $1,000 at 12% need more than $83.34 a month; the daily maths is covered in payoff-plan.test.cjs.
-  assert.ok(preview.estimate.monthlyBudgetCents > 8334 && preview.estimate.monthlyBudgetCents < 9000);
-  assert.equal(preview.estimate.version, 3);
-  assert.equal(preview.estimate.method, "avalanche");
-  assert.equal(preview.estimate.targetMonth, targetMonth);
-  for (const target of [monthKey(new Date()), addMonths(monthKey(new Date()), -1), addMonths(monthKey(new Date()), 1201), "", "November 2027", null]) {
-    assert.equal((await route.POST(request({ ...input, targetMonth: target }))).status, 400);
-  }
-  assert.equal((await route.POST(request({ action: "preview", years: 1, months: 0 }))).status, 400);
-  assert.equal((await route.POST(request({ ...input, action: "save", targetMonth: addMonths(targetMonth, 1), quote: preview.quote }))).status, 409);
-  assert.equal(JSON.stringify(preview).includes("synthetic-private-token"), false);
-  assert.equal(await store.getPayoffPlan(userA), null, "preview never saves a plan");
-  for (const field of [{ method: "thaw" }, { monthlyBudgetCents: 1 }, { sourceFingerprint: "forged" }]) assert.equal((await route.POST(request({ ...input, ...field }))).status, 400);
-  assert.equal((await route.POST(request({ ...input, action: "save", quote: "forged" }))).status, 409);
-  const save = { ...input, action: "save", quote: preview.quote };
-  assert.equal((await route.POST(request(save))).status, 200);
+  const result = await response.json();
+  assert.equal(result.stale, false);
+  const { sourceFingerprint, ...savedEstimate } = result.plan;
+  assert.deepEqual(savedEstimate, estimate, "the server's own calculation is what's saved");
+  assert.ok(sourceFingerprint);
+  assert.equal(result.plan.version, 3);
+  assert.equal(result.plan.method, "avalanche");
+  assert.equal(result.plan.monthlyBudgetCents, 9000);
+  assert.equal(result.plan.startMonth, monthKey(new Date()));
+  assert.equal(JSON.stringify(result).includes("synthetic-private-token"), false);
   const saved = await (await route.GET()).json();
-  assert.deepEqual(saved.plan, preview.estimate);
+  assert.deepEqual(saved.plan, result.plan);
   assert.equal(saved.stale, false);
   await store.savePayoffPlan(userA, { ...saved.plan, startMonth: "2020-01" });
   const oldEstimate = await (await route.GET()).json();
   assert.equal(oldEstimate.stale, true);
-  assert.equal(oldEstimate.plan.targetMonth, saved.plan.targetMonth, "reading an older estimate never moves its target");
+  assert.equal(oldEstimate.plan.estimatedPayoffMonth, saved.plan.estimatedPayoffMonth, "reading an older plan never moves its payoff month");
   await store.savePayoffPlan(userA, saved.plan);
   await store.withAccountLock(userA, async () => {
-    assert.equal((await route.POST(request())).status, 409);
+    assert.equal((await route.POST(request(save))).status, 409);
   });
   await setInterestDebt({ balance: 1200 });
   assert.equal((await (await route.GET()).json()).stale, true);
   assert.equal((await route.POST(request(save))).status, 409);
   assert.deepEqual(await store.getPayoffPlan(userA), saved.plan, "stale save preserves the existing plan");
-  const updated = await (await route.POST(request())).json();
-  assert.equal((await route.POST(request({ ...save, quote: updated.quote }))).status, 200);
-  assert.equal((await (await route.GET()).json()).plan.targetMonth, saved.plan.targetMonth);
+  const { body: updatedSave } = await review();
+  const updated = await (await route.POST(request(updatedSave))).json();
+  assert.equal(updated.plan.monthlyBudgetCents, saved.plan.monthlyBudgetCents, "updating a plan keeps its payment");
+  assert.ok(updated.plan.estimatedPayoffMonth > saved.plan.estimatedPayoffMonth, "a higher balance moves the payoff month later");
   await setInterestDebt({ balance: 1200, minimumPayment: null });
-  assert.equal((await route.POST(request())).status, 400);
-  assert.deepEqual(await store.getPayoffPlan(userA), updated.estimate);
+  assert.equal((await route.POST(request(updatedSave))).status, 400);
+  assert.deepEqual(await store.getPayoffPlan(userA), updated.plan);
   await setInterestDebt({ balance: 1200 });
   user = undefined;
   assert.equal((await route.GET()).status, 401);
@@ -107,10 +118,10 @@ test("calculator API computes server-side, protects review, and isolates users",
   assert.equal((await (await route.GET()).json()).plan, null, "another user never sees this plan");
   assert.equal((await route.POST(request())).status, 400);
   user = userA;
-  assert.deepEqual((await (await route.GET()).json()).plan, updated.estimate, "signing back in returns the same user's data");
+  assert.deepEqual((await (await route.GET()).json()).plan, updated.plan, "signing back in returns the same user's data");
   await store.savePayoffPlan(userA, { years: 2, months: 0, method: "snowball", monthlyBudgetCents: 1 });
   assert.deepEqual(await (await route.GET()).json(), { plan: null, stale: false, needsRecalculation: true });
-  await store.savePayoffPlan(userA, { ...updated.estimate, version: 2 });
+  await store.savePayoffPlan(userA, { ...updated.plan, version: 2 });
   assert.deepEqual(await (await route.GET()).json(), { plan: null, stale: false, needsRecalculation: true }, "a plan from the monthly-interest calculator asks to be recalculated");
   assert.equal(await store.accessTokenFor(userA, "bank"), "synthetic-private-token");
 });
