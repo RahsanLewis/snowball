@@ -117,9 +117,7 @@ button:disabled { opacity: 0.4; cursor: not-allowed; }
 
 /* Page layout: one narrow column, so names and amounts stay close together. */
 .page { flex: 1; width: 100%; max-width: calc(var(--column) + 2 * var(--gutter)); margin: 0 auto; padding: 2.5rem var(--gutter) 4rem; }
-.page-head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 1rem; margin-bottom: 1.75rem; }
 .page-title { margin-bottom: 1.75rem; font-size: 2.1rem; font-weight: 700; letter-spacing: -0.025em; line-height: 1.15; overflow-wrap: anywhere; }
-.page-head .page-title { margin-bottom: 0; }
 .page-title + .subtitle { margin: -1.4rem 0 1.75rem; }
 .back { display: inline-block; margin-bottom: 1.25rem; color: var(--link); text-decoration: none; }
 .back:hover { text-decoration: underline; }
@@ -146,11 +144,6 @@ button:disabled { opacity: 0.4; cursor: not-allowed; }
 .page-title ~ .hero-amount { margin-top: 1rem; }
 .per { color: var(--muted); font-size: 1.1rem; font-weight: 500; letter-spacing: -0.011em; }
 .amount { font-weight: 500; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.hero-amount.is-empty { color: var(--muted); font-weight: 400; }
-/* An estimate for the month picked before, shown until the new one arrives. */
-.is-outdated { opacity: 0.35; }
-.result { display: flex; align-items: flex-end; justify-content: space-between; flex-wrap: wrap; gap: 1rem; margin-top: 2rem; }
-.result .actions { padding-bottom: 0.5rem; }
 
 /* Grouped surfaces: rounded lists with dividers that start at the text. */
 .rows, .details { margin: 0; padding: 0; list-style: none; border-radius: var(--radius); background: var(--surface); overflow: hidden; }
@@ -188,7 +181,6 @@ a.row:focus-visible::after, .row-link:focus-visible::after { outline: 3px solid 
 .sort select { padding: 0 0.6rem; }
 .sort-order { width: 2.25rem; padding: 0; }
 .sort select:hover, .sort-order:hover { background: var(--fill-hover); }
-.step-title { font-size: 1.3rem; margin-bottom: 0.2rem; }
 
 /* Home: what's next, side by side when there is room. */
 .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(17rem, 100%), 1fr)); gap: 0.9rem; margin-bottom: 2.5rem; }
@@ -320,6 +312,31 @@ dialog .actions { justify-content: flex-end; margin-top: 1.5rem; }
   dialog .secondary { background: var(--fill-hover); }
 }
 
+/* Payoff planner: the payment is typed over in place, and the slider fills up to its thumb. */
+.payment-entry { display: flex; align-items: baseline; flex-wrap: wrap; }
+.payment-entry input { min-width: 0; max-width: 80%; padding: 0; border: 0; border-bottom: 2px dashed var(--line); border-radius: 0; background: none; color: inherit; font: inherit; letter-spacing: inherit; font-variant-numeric: inherit; }
+@supports (field-sizing: content) { .payment-entry input { width: auto !important; field-sizing: content; } }
+.payment-entry input:hover { border-bottom-color: var(--control); }
+.payment-entry input:focus { outline: none; border-bottom: 2px solid var(--accent); }
+.payment-entry .per { margin-left: 0.4rem; }
+.payment-slider { margin-top: 1rem; }
+.payment-slider input { display: block; width: 100%; height: 2.75rem; margin: 0; background: none; -webkit-appearance: none; appearance: none; cursor: pointer; touch-action: pan-y; }
+.payment-slider input:disabled { opacity: 0.5; cursor: not-allowed; }
+.payment-slider input:focus-visible { outline-offset: -2px; border-radius: var(--radius-sm); }
+.payment-slider input::-webkit-slider-runnable-track { height: 0.4rem; border-radius: 999px; background: linear-gradient(to right, var(--accent) var(--filled), var(--control) var(--filled)); }
+.payment-slider input::-moz-range-track { height: 0.4rem; border-radius: 999px; background: var(--control); }
+.payment-slider input::-moz-range-progress { height: 0.4rem; border-radius: 999px; background: var(--accent); }
+.payment-slider input::-webkit-slider-thumb { width: 1.75rem; height: 1.75rem; margin-top: -0.675rem; border: 0; border-radius: 50%; background: #fff; box-shadow: 0 0 0 1px rgb(0 0 0 / 0.08), 0 2px 8px rgb(0 0 0 / 0.25); -webkit-appearance: none; appearance: none; }
+.payment-slider input::-moz-range-thumb { width: 1.75rem; height: 1.75rem; border: 0; border-radius: 50%; background: #fff; box-shadow: 0 0 0 1px rgb(0 0 0 / 0.08), 0 2px 8px rgb(0 0 0 / 0.25); }
+.slider-ends { display: flex; justify-content: space-between; gap: 1rem; font-size: 0.87rem; font-variant-numeric: tabular-nums; }
+.planner-note { margin-top: 0.6rem; font-size: 0.87rem; }
+.planner-note:empty { margin: 0; }
+.outcomes { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(15rem, 100%), 1fr)); gap: 0.9rem; margin-top: 1.25rem; }
+.outcome-button { border: 0; color: inherit; text-align: left; }
+.outcome-button:hover:not(:disabled) { background: var(--surface-hover); }
+.comparison { margin-top: 1rem; color: var(--good); }
+.planner .actions { margin-top: 1.25rem; }
+
 /* Month picker: three columns keep arrow-key navigation consistent at every width. */
 .month-picker { min-width: 0; margin: 1.25rem 0 0; padding: 1rem; border: 0; border-radius: var(--radius); background: var(--surface); }
 .month-picker legend { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
@@ -339,6 +356,7 @@ dialog .actions { justify-content: flex-end; margin-top: 1.5rem; }
 .month-picker:disabled .month-picker-grid { opacity: 0.55; }
 .month-selection { margin-top: 0.8rem; text-align: center; font-size: 0.94rem; }
 .month-selection strong { font-weight: 600; }
+.month-limits { margin-top: 0.3rem; text-align: center; font-size: 0.87rem; }
 
 /* About page */
 .prose h2 { margin: 2.5rem 0 0.6rem; font-size: 1.35rem; scroll-margin-top: 5rem; }

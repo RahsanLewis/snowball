@@ -209,26 +209,149 @@ function simulate(debts: Debt[], budget: number, months: number, now: Date) {
   return null;
 }
 
-export function calculatePlan(connections: Connection[], duration: number, now = new Date()): Omit<PayoffPlan, "sourceFingerprint"> {
-  if (!Number.isInteger(duration) || duration < 1 || duration > 1200) throw new Error("Choose a payoff timeframe from 1 month to 100 years.");
+const MAX_MONTHS = 1200;
+export type Estimate = Omit<PayoffPlan, "sourceFingerprint">;
+type Outcome = NonNullable<ReturnType<typeof simulate>>;
+
+// Paying every balance plus up to 62 days of daily interest always covers whatever can be paid off.
+function payInFull(debts: Debt[]): number {
+  const cents = debts.reduce((sum, debt) => sum + debt.rates.reduce((total, rate) => total + Math.ceil(rate.cents * Math.pow(1 + rate.apr / 36500, 62)), 0), 0);
+  if (!safeCents(cents)) throw new Error("The required payment is outside the supported calculation range.");
+  return cents;
+}
+
+// The lowest payment, in multiples of `step` cents, that pays everything off within `months` for at
+// most `interestCents`. `high` must be a multiple of `step` that does.
+function lowestPayment(debts: Debt[], months: number, now: Date, step: number, low: number, high: number, interestCents = Infinity): number {
+  let from = low / step;
+  let to = high / step;
+  while (from < to) {
+    const middle = from + Math.floor((to - from) / 2);
+    const outcome = simulate(debts, middle * step, months, now);
+    if (outcome && outcome.interestCents <= interestCents) to = middle;
+    else from = middle + 1;
+  }
+  return to * step;
+}
+
+function toEstimate(outcome: Outcome, paymentCents: number, duration: number, now: Date): Estimate {
+  const startMonth = monthKey(now);
+  return { version: 3, years: Math.floor(duration / 12), months: duration % 12, startMonth, targetMonth: addMonths(startMonth, duration),
+    estimatedPayoffMonth: addMonths(startMonth, outcome.payoffMonths), monthlyBudgetCents: paymentCents,
+    interestCents: outcome.interestCents, totalPaidCents: outcome.totalPaidCents,
+    method: "avalanche", initialPayments: outcome.initialPayments };
+}
+
+// The lowest payment, to the cent, that clears every card within a number of months.
+export function calculatePlan(connections: Connection[], duration: number, now = new Date()): Estimate {
+  if (!Number.isInteger(duration) || duration < 1 || duration > MAX_MONTHS) throw new Error("Choose a payoff timeframe from 1 month to 100 years.");
   const debts = debtsForCalculation(connections);
-  let low = 0;
-  // Paying every balance plus up to 62 days of daily interest is a guaranteed feasible upper bound.
-  let high = debts.reduce((sum, debt) => sum + debt.rates.reduce((total, rate) => total + Math.ceil(rate.cents * Math.pow(1 + rate.apr / 36500, 62)), 0), 0);
-  if (!safeCents(high)) throw new Error("The required payment is outside the supported calculation range.");
+  const high = payInFull(debts);
   if (!simulate(debts, high, duration, now)) {
     throw new Error("Your cards can’t be fully paid off by then: interest that builds up before each card’s last payment posts on its next statement. Choose a later month.");
   }
-  while (low < high) {
-    const middle = low + Math.floor((high - low) / 2);
-    if (simulate(debts, middle, duration, now)) high = middle;
-    else low = middle + 1;
+  const payment = lowestPayment(debts, duration, now, 1, 0, high);
+  const outcome = simulate(debts, payment, duration, now);
+  if (!outcome) throw new Error("Could not calculate a payoff plan within the supported range.");
+  return toEstimate(outcome, payment, duration, now);
+}
+
+export type PayoffModel = {
+  // The payments a plan can have, in whole dollars (as cents): from the least that covers every
+  // minimum and still clears the debt within 100 years, to the most that helps: beyond it, paying
+  // more saves neither time nor interest.
+  lowestCents: number; highestCents: number;
+  // The payoff months at those two payments.
+  latestMonth: string; earliestMonth: string;
+  // The estimate at any payment in that range, to the cent.
+  estimate: (paymentCents: number) => Estimate;
+  // The lowest whole-dollar payment that finishes in exactly this month, or null when none does.
+  paymentFor: (month: string) => number | null;
+};
+
+// Everything the payment slider and the month picker need, for one set of cards on one day.
+export function payoffModel(connections: Connection[], now = new Date()): PayoffModel {
+  const debts = debtsForCalculation(connections);
+  const most = Math.ceil(payInFull(debts) / 100) * 100;
+  const soonest = simulate(debts, most, MAX_MONTHS, now);
+  if (!soonest) throw new Error("Could not calculate a payoff plan within the supported range.");
+  const highestCents = lowestPayment(debts, soonest.payoffMonths, now, 100, 0, most, soonest.interestCents);
+  const lowestCents = lowestPayment(debts, MAX_MONTHS, now, 100, 0, highestCents);
+
+  const estimate = (paymentCents: number) => {
+    if (!Number.isSafeInteger(paymentCents) || paymentCents < lowestCents || paymentCents > highestCents) {
+      throw new Error("Choose a monthly payment within the range your cards allow.");
+    }
+    const outcome = simulate(debts, paymentCents, MAX_MONTHS, now);
+    if (!outcome) throw new Error("Could not calculate a payoff plan within the supported range.");
+    return toEstimate(outcome, paymentCents, outcome.payoffMonths, now);
+  };
+  const latestMonth = estimate(lowestCents).estimatedPayoffMonth;
+  const earliestMonth = estimate(highestCents).estimatedPayoffMonth;
+
+  const payments = new Map<string, number | null>();
+  const paymentFor = (month: string) => {
+    const known = payments.get(month);
+    if (known !== undefined) return known;
+    const duration = monthsUntilTarget(month, now);
+    let payment: number | null = null;
+    if (duration !== null && month >= earliestMonth && month <= latestMonth) {
+      const lowest = lowestPayment(debts, duration, now, 100, lowestCents, highestCents);
+      if (simulate(debts, lowest, duration, now)?.payoffMonths === duration) payment = lowest;
+    }
+    payments.set(month, payment);
+    return payment;
+  };
+  return { lowestCents, highestCents, latestMonth, earliestMonth, estimate, paymentFor };
+}
+
+// Where each monthly payment sits on the slider. Equal distances multiply the payment by equal
+// factors, so lower payments, where a few dollars change the payoff month most, get more of the
+// track. Payments are cents; positions run from 0 to SLIDER_MAX.
+
+export const SLIDER_MAX = 1000;
+export type PaymentRange = { lowestCents: number; highestCents: number };
+
+// Stops are round amounts: every $5 up to $1,000, every $10 up to $5,000, then every $50.
+const stepAt = (cents: number) => cents < 100_000 ? 500 : cents < 500_000 ? 1_000 : 5_000;
+
+export function clampPayment(cents: number, { lowestCents, highestCents }: PaymentRange): number {
+  return Math.min(highestCents, Math.max(lowestCents, cents));
+}
+
+export function positionFor(cents: number, { lowestCents, highestCents }: PaymentRange): number {
+  if (highestCents <= lowestCents) return 0;
+  return SLIDER_MAX * Math.log(clampPayment(cents, { lowestCents, highestCents }) / lowestCents) / Math.log(highestCents / lowestCents);
+}
+
+// The nearest stop to a position. The two ends are the range's exact payments.
+export function paymentAt(position: number, range: PaymentRange): number {
+  if (position <= 0) return range.lowestCents;
+  if (position >= SLIDER_MAX) return range.highestCents;
+  const cents = range.lowestCents * Math.pow(range.highestCents / range.lowestCents, position / SLIDER_MAX);
+  const step = stepAt(cents);
+  return clampPayment(Math.round(cents / step) * step, range);
+}
+
+// Moves a number of stops up (positive) or down, for the keyboard.
+export function movePayment(cents: number, stops: number, range: PaymentRange): number {
+  let next = cents;
+  for (let left = Math.abs(stops); left > 0; left--) {
+    const step = stepAt(stops > 0 ? next : next - 1);
+    next = clampPayment(stops > 0 ? (Math.floor(next / step) + 1) * step : (Math.ceil(next / step) - 1) * step, range);
   }
-  const result = simulate(debts, low, duration, now);
-  if (!result) throw new Error("Could not calculate a payoff plan within the supported range.");
-  const startMonth = monthKey(now);
-  return { version: 3, years: Math.floor(duration / 12), months: duration % 12, startMonth, targetMonth: addMonths(startMonth, duration),
-    estimatedPayoffMonth: addMonths(startMonth, result.payoffMonths), monthlyBudgetCents: low,
-    interestCents: result.interestCents, totalPaidCents: result.totalPaidCents,
-    method: "avalanche", initialPayments: result.initialPayments };
+  return next;
+}
+
+// A typed amount in cents, rounded up to the next dollar; null when it isn't an amount.
+export function parsePayment(text: string): number | null {
+  const plain = text.replace(/[$,\s]/g, "");
+  if (!/^\d{1,12}(\.\d*)?$/.test(plain)) return null;
+  return Math.ceil(Number(plain)) * 100;
+}
+
+// The figures a person reviewed before saving. The server saves only when its own calculation matches.
+export function reviewedFigures(plan: Estimate) {
+  return { startMonth: plan.startMonth, payoffMonth: plan.estimatedPayoffMonth, interestCents: plan.interestCents, totalPaidCents: plan.totalPaidCents,
+    firstMonthCents: plan.initialPayments.map((payment) => payment.paymentCents) };
 }

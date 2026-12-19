@@ -1,56 +1,50 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent } from "react";
 import type { Connection, PayoffPlan, PlanPayment } from "@/lib/types";
-import { addMonths, monthKey, monthsUntilTarget } from "@/lib/payoff-plan";
+import { addMonths, clampPayment, monthsUntilTarget, movePayment, parsePayment, paymentAt, payoffModel, positionFor, reviewedFigures, SLIDER_MAX, type Estimate, type PayoffModel } from "@/lib/payoff-plan";
 import { fetchJson, PAGE_LOAD_TIMEOUT_MS } from "@/lib/fetch-json";
 import { dollars, monthLabel } from "@/lib/format";
-import { latestOnly } from "@/lib/latest-only";
 import { useConnections } from "./connections-provider";
 import { InfoTip } from "./info-tip";
 
 type Saved = { plan: PayoffPlan | null; stale: boolean; needsRecalculation: boolean };
-type Preview = { estimate: PayoffPlan; quote: string };
-// retry: whether calculating the same month again could help.
-type Problem = { text: string; retry: boolean };
 
-// Loading the saved plan times out; calculating one doesn't.
-function planRequest<T>(body?: unknown): Promise<T> {
-  return body
-    ? fetchJson<T>("/api/payoff-plan", { method: "POST", body, fallback: "Couldn’t calculate your plan. Please try again." })
-    : fetchJson<T>("/api/payoff-plan", { timeoutMs: PAGE_LOAD_TIMEOUT_MS, fallback: "Couldn’t load your plan." });
-}
+// Whole-dollar amounts drop the cents.
+const shortDollars = (cents: number) => cents % 100 ? dollars(cents) : dollars(cents).slice(0, -3);
 
-function PayoffMonthPicker({ value, onChange, disabled }: {
-  value: string; onChange: (value: string) => void; disabled: boolean;
+// Months with no whole-dollar payment that finishes in them can't be picked.
+function PayoffMonthPicker({ id, model, value, onChange, disabled }: {
+  id: string; model: PayoffModel; value: string; onChange: (value: string) => void; disabled: boolean;
 }) {
-  const currentMonth = monthKey(new Date());
-  const earliest = addMonths(currentMonth, 1);
-  const latest = addMonths(currentMonth, 1200);
-  const firstYear = Number(earliest.slice(0, 4));
-  const lastYear = Number(latest.slice(0, 4));
-  const [year, setYear] = useState(Number((value || earliest).slice(0, 4)));
+  const { earliestMonth, latestMonth } = model;
+  const firstYear = Number(earliestMonth.slice(0, 4));
+  const lastYear = Number(latestMonth.slice(0, 4));
+  const [year, setYear] = useState(Number(value.slice(0, 4)));
+  // Follow the slider when it moves the payoff month.
+  useEffect(() => { setYear(Number(value.slice(0, 4))); }, [value]);
   const inputs = useRef<Map<string, HTMLInputElement>>(new Map());
   const displayYear = Math.min(lastYear, Math.max(firstYear, year));
   const monthNames = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
   const options = monthNames.map((name, index) => {
     const key = `${displayYear}-${String(index + 1).padStart(2, "0")}`;
-    return { name, key, available: key >= earliest && key <= latest };
+    return { name, key, available: key === value || model.paymentFor(key) !== null };
   });
-  const tabKey = options.find((option) => option.key === value && option.available)?.key
-    ?? options.find((option) => option.available)?.key;
+  const tabKey = options.find((option) => option.key === value)?.key ?? options.find((option) => option.available)?.key;
   const duration = monthsUntilTarget(value);
 
+  // Skips months that can't be picked.
   function move(key: string, offset: number) {
-    const next = addMonths(key, offset);
-    if (next < earliest || next > latest) return;
+    let next = addMonths(key, offset);
+    while (next >= earliestMonth && next <= latestMonth && model.paymentFor(next) === null) next = addMonths(next, Math.sign(offset));
+    if (next < earliestMonth || next > latestMonth) return;
     setYear(Number(next.slice(0, 4)));
     onChange(next);
     requestAnimationFrame(() => inputs.current.get(next)?.focus());
   }
 
-  return <fieldset className="month-picker" disabled={disabled} aria-describedby="timeframe-help month-selection">
+  return <fieldset id={id} className="month-picker" disabled={disabled} aria-describedby="month-limits month-selection">
     <legend>Payoff month</legend>
     <div className="month-picker-toolbar">
       <button type="button" className="year-arrow" aria-label="Previous year" disabled={disabled || displayYear <= firstYear} onClick={() => setYear(displayYear - 1)}><span aria-hidden="true">‹</span></button>
@@ -65,9 +59,10 @@ function PayoffMonthPicker({ value, onChange, disabled }: {
       }} />
       <span>{name.slice(0, 3)}</span>
     </label>)}</div>
-    <p className="month-selection" id="month-selection" role="status" aria-live="polite">{duration !== null
-      ? <><strong>{monthLabel(value)}</strong> <span className="muted">· {duration} {duration === 1 ? "month" : "months"} away</span></>
-      : <span className="muted">Select a month</span>}</p>
+    <p className="month-selection" id="month-selection" role="status" aria-live="polite"><strong>{monthLabel(value)}</strong>{duration !== null && <span className="muted"> · {duration} {duration === 1 ? "month" : "months"} away</span>}</p>
+    <p className="month-limits muted" id="month-limits">{earliestMonth === latestMonth
+      ? `Any payment you can choose clears this by ${monthLabel(latestMonth)}.`
+      : `The soonest possible is ${monthLabel(earliestMonth)}. The lowest payment clears this by ${monthLabel(latestMonth)}.`}</p>
   </fieldset>;
 }
 
@@ -84,15 +79,12 @@ function PaymentLabel() {
   </InfoTip></p>;
 }
 
-const PaymentAmount = ({ plan }: { plan: PayoffPlan }) => <>{dollars(plan.monthlyBudgetCents)}<span className="per"> / month</span></>;
+const PaymentAmount = ({ plan }: { plan: Estimate }) => <>{dollars(plan.monthlyBudgetCents)}<span className="per"> / month</span></>;
 
-// Everything about a plan below its monthly payment.
-function EstimateDetails({ plan }: { plan: PayoffPlan }) {
+// What a plan pays in total, and how its first month is split between cards.
+function EstimateDetails({ plan }: { plan: Estimate }) {
   return <>
-    {plan.estimatedPayoffMonth !== plan.targetMonth && <p className="notice">Your minimum payments clear the debt earlier, by {monthLabel(plan.estimatedPayoffMonth)}.</p>}
     <dl className="details group">
-      <div><dt>Debt-free by</dt><dd>{monthLabel(plan.targetMonth)}</dd></div>
-      <div><dt>Total interest</dt><dd>{dollars(plan.interestCents)}</dd></div>
       <div><dt>Total paid</dt><dd>{dollars(plan.totalPaidCents)}</dd></div>
     </dl>
     <section className="group">
@@ -109,14 +101,14 @@ function useSavedPlan(connections: Connection[]) {
   const [saved, setSaved] = useState<Saved>({ plan: null, stale: false, needsRecalculation: false });
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(false);
-  // Stays true while a later load runs, so an open month picker isn't replaced by "Loading…".
+  // Stays true while a later load runs, so the slider isn't replaced by "Loading…".
   const [ready, setReady] = useState(false);
   const revision = useRef(0);
   useEffect(() => {
     let active = true;
     const current = ++revision.current;
     setLoading(true); setLoadError(false);
-    planRequest<Saved>().then((data) => { if (active && current === revision.current) { setSaved(data); setReady(true); } })
+    fetchJson<Saved>("/api/payoff-plan", { timeoutMs: PAGE_LOAD_TIMEOUT_MS, fallback: "Couldn’t load your plan." }).then((data) => { if (active && current === revision.current) { setSaved(data); setReady(true); } })
       .catch(() => { if (active && current === revision.current) setLoadError(true); })
       .finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
@@ -131,114 +123,195 @@ export function PlanSummary({ connections }: { connections: Connection[] }) {
   return <Link className="tile" href="/plan">
     <span className="tile-label">Payoff plan{!loading && !loadError && plan && saved.stale && <span className="flag">Needs update</span>}</span>
     <span className={`tile-value${plan ? "" : " muted"}`}>{loading ? "…" : loadError ? "Couldn’t load" : plan ? <PaymentAmount plan={plan} /> : "Not set up"}</span>
-    {plan ? <span className="muted">Debt-free by {monthLabel(plan.targetMonth)}</span>
+    {plan ? <span className="muted">Debt-free by {monthLabel(plan.estimatedPayoffMonth)}</span>
       : !loading && !loadError && <span className="link-text">Set up plan</span>}
   </Link>;
+}
+
+// Today, kept current when someone comes back to a page left open overnight: interest is counted
+// from today, and the server calculates with its own date when saving.
+const utcDay = (date: Date) => date.toISOString().slice(0, 10);
+function useToday() {
+  const [now, setNow] = useState(() => new Date());
+  useEffect(() => {
+    const update = () => setNow((current) => utcDay(current) === utcDay(new Date()) ? current : new Date());
+    document.addEventListener("visibilitychange", update);
+    return () => document.removeEventListener("visibilitychange", update);
+  }, []);
+  return now;
+}
+
+// The monthly payment, shown large and typed over in place. Enter or leaving the field applies it.
+function PaymentInput({ cents, onCommit, disabled }: { cents: number; onCommit: (text: string) => void; disabled: boolean }) {
+  const shown = shortDollars(cents).slice(1);
+  const [draft, setDraft] = useState<string | null>(null);
+  const canceled = useRef(false);
+  const text = draft ?? shown;
+  function finish() {
+    if (draft !== null && !canceled.current && draft.trim() !== shown) onCommit(draft);
+    canceled.current = false; setDraft(null);
+  }
+  return <p className="hero-amount payment-entry">
+    <span aria-hidden="true">$</span><input type="text" inputMode="decimal" autoComplete="off" aria-label="Monthly payment in dollars" value={text} disabled={disabled} style={{ width: `${Math.max(1, text.length) + 0.3}ch` }}
+      onFocus={(event) => event.target.select()} onChange={(event) => setDraft(event.target.value)} onBlur={finish}
+      onKeyDown={(event) => {
+        if (event.key === "Enter") event.currentTarget.blur();
+        if (event.key === "Escape") { canceled.current = true; event.currentTarget.blur(); }
+      }} /><span className="per"> / month</span>
+  </p>;
+}
+
+function PaymentSlider({ model, cents, valueText, onChange, disabled }: {
+  model: PayoffModel; cents: number; valueText: string; onChange: (cents: number) => void; disabled: boolean;
+}) {
+  // The browser's own key steps are too small to reach the next round amount, so keys move by stops.
+  function onKeyDown(event: KeyboardEvent<HTMLInputElement>) {
+    const stops: Record<string, number> = { ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1, PageUp: 10, PageDown: -10 };
+    if (!(event.key in stops)) return;
+    event.preventDefault();
+    onChange(movePayment(cents, stops[event.key], model));
+  }
+  const position = positionFor(cents, model);
+  return <div className="payment-slider">
+    <input type="range" min={0} max={SLIDER_MAX} step="any" value={position} aria-label="Monthly payment" aria-valuetext={valueText}
+      disabled={disabled || model.lowestCents === model.highestCents} style={{ "--filled": `${position / SLIDER_MAX * 100}%` } as CSSProperties}
+      onChange={(event) => onChange(paymentAt(Number(event.target.value), model))} onKeyDown={onKeyDown} />
+    <div className="slider-ends muted" aria-hidden="true"><span>{shortDollars(model.lowestCents)} lowest</span><span>{shortDollars(model.highestCents)} highest</span></div>
+  </div>;
+}
+
+function duration(months: number): string {
+  const years = Math.floor(months / 12);
+  const rest = months % 12;
+  return [years && `${years} ${years === 1 ? "year" : "years"}`, rest && `${rest} ${rest === 1 ? "month" : "months"}`].filter(Boolean).join(", ");
+}
+function monthsBetween(from: string, to: string): number {
+  const [fromYear, fromMonth] = from.split("-").map(Number);
+  const [toYear, toMonth] = to.split("-").map(Number);
+  return (toYear - fromYear) * 12 + toMonth - fromMonth;
+}
+
+// How much better an estimate is than the lowest payment; null when it isn't.
+function savings(estimate: Estimate, lowest: Estimate): string | null {
+  const interest = lowest.interestCents - estimate.interestCents;
+  const months = monthsBetween(estimate.estimatedPayoffMonth, lowest.estimatedPayoffMonth);
+  if (estimate.monthlyBudgetCents <= lowest.monthlyBudgetCents || interest < 0 || months < 0) return null;
+  const parts = [interest > 0 && `${dollars(interest)} in interest`, months > 0 && duration(months)].filter(Boolean);
+  return parts.length ? `Saves ${parts.join(" and ")} compared with the lowest payment.` : null;
 }
 
 export function PayoffPlanPanel() {
   const { data, loading: connectionsLoading, busy: connectionsBusy } = useConnections();
   const connections = data.connections;
   const { saved, setSaved, loading, loadError, ready, revision } = useSavedPlan(connections);
-  const [problem, setProblem] = useState<Problem | null>(null);
+  const now = useToday();
+  // The payment chosen on this page; null until then, when the saved plan's (or the lowest) is used.
+  const [chosen, setChosen] = useState<number | null>(null);
+  const [picking, setPicking] = useState(false);
+  const [note, setNote] = useState("");
+  const [problem, setProblem] = useState("");
   const [saving, setSaving] = useState(false);
-  const [editing, setEditing] = useState(false);
-  const [preview, setPreview] = useState<Preview | null>(null);
-  const [targetMonth, setTargetMonth] = useState("");
-  const [attempt, setAttempt] = useState(0);
-  const heading = useRef<HTMLHeadingElement>(null);
-  const trigger = useRef<HTMLButtonElement>(null);
+  const pickerId = useId();
+  const dateButton = useRef<HTMLButtonElement>(null);
   const hasCards = connections.length > 0;
-  // Without a saved plan the month picker shows right away.
-  const choosing = hasCards && (editing || (ready && !loadError && !saved.plan));
-  const paused = connectionsLoading || connectionsBusy !== null;
-  // The estimate on screen may still be for the previous month; only a matching one can be saved.
-  const current = preview?.estimate.targetMonth === targetMonth;
-  const calculating = choosing && !!targetMonth && !current && !problem;
+  const plan = saved.plan;
 
-  const calculations = useMemo(() => latestOnly(
-    (month: string) => planRequest<Preview>({ action: "preview", targetMonth: month }),
-    (outcome) => {
-      if ("value" in outcome) { setPreview(outcome.value); return; }
-      const { error } = outcome;
-      setPreview(null);
-      setProblem({
-        text: error instanceof Error ? error.message : "Couldn’t calculate your plan.",
-        // A 400 is about the month or the cards themselves, so asking again gives the same answer.
-        retry: (error as { status?: number }).status !== 400,
-      });
-    },
-  ), []);
+  const { model, modelError } = useMemo((): { model: PayoffModel | null; modelError: string } => {
+    if (!hasCards) return { model: null, modelError: "" };
+    try { return { model: payoffModel(connections, now), modelError: "" }; }
+    catch (error) { return { model: null, modelError: error instanceof Error ? error.message : "Couldn’t calculate your plan." }; }
+  }, [connections, hasCards, now]);
+  const cents = model && clampPayment(chosen ?? plan?.monthlyBudgetCents ?? model.lowestCents, model);
+  const lowest = useMemo(() => model?.estimate(model.lowestCents) ?? null, [model]);
+  const calculated = useMemo(() => model && cents !== null ? model.estimate(cents) : null, [model, cents]);
+  // The saved payment with today's cards. Its notice stays put while the slider moves.
+  const kept = useMemo(() => model && plan ? model.estimate(clampPayment(plan.monthlyBudgetCents, model)) : null, [model, plan]);
+  const outdated = saved.stale || (plan !== null && plan.startMonth !== calculated?.startMonth);
+  const unchanged = plan !== null && !outdated && cents === plan.monthlyBudgetCents;
+  // At its own payment, an up-to-date saved plan is shown exactly as it was saved.
+  const estimate = unchanged ? plan : calculated;
+  const comparison = estimate && lowest && savings(estimate, lowest);
 
-  useEffect(() => { setPreview(null); }, [connections]);
-  // Every pick calculates. It waits while cards refresh, since the server runs one account action
-  // at a time, and starts again once they have.
-  useEffect(() => {
-    setProblem(null);
-    if (!choosing || !targetMonth || paused) return;
-    calculations.request(targetMonth);
-    return () => calculations.cancel();
-  }, [calculations, choosing, targetMonth, paused, connections, attempt]);
-  useEffect(() => { if (editing) heading.current?.focus(); }, [editing]);
-
-  function begin() {
-    const plan = saved.plan;
-    if (!plan) return;
-    setTargetMonth(monthsUntilTarget(plan.targetMonth) !== null ? plan.targetMonth : addMonths(monthKey(new Date()), 1));
-    setPreview(null); setEditing(true);
+  function choose(next: number) { setChosen(next); setNote(""); setProblem(""); }
+  function commitTyped(text: string) {
+    if (!model) return;
+    const typed = parsePayment(text);
+    if (typed === null) { setNote("Enter a dollar amount, such as 500."); return; }
+    choose(clampPayment(typed, model));
+    if (typed < model.lowestCents) setNote(`${shortDollars(model.lowestCents)} is the lowest payment that covers your minimums and clears the debt.`);
+    if (typed > model.highestCents) setNote(`Paying more than ${shortDollars(model.highestCents)} a month wouldn’t save any time or interest.`);
   }
-  function close() {
-    setEditing(false); setPreview(null);
-    requestAnimationFrame(() => trigger.current?.focus());
+  function pickMonth(month: string) {
+    const payment = model?.paymentFor(month);
+    if (payment) choose(payment);
+  }
+  function cancel() {
+    setChosen(null); setNote(""); setProblem(""); setPicking(false);
+    dateButton.current?.focus();
   }
   async function save() {
-    if (!preview || !current) return;
-    setSaving(true); setProblem(null);
+    if (!calculated) return;
+    setSaving(true); setProblem(""); setNote("");
     ++revision.current;
     try {
-      const result = await planRequest<Saved>({ action: "save", targetMonth: preview.estimate.targetMonth, quote: preview.quote });
-      setSaved(result); close();
-    } catch (error) { setPreview(null); setProblem({ text: error instanceof Error ? error.message : "Couldn’t save your plan.", retry: true }); }
+      setSaved(await fetchJson<Saved>("/api/payoff-plan", { method: "POST", fallback: "Couldn’t save your plan. Please try again.",
+        body: { monthlyBudgetCents: calculated.monthlyBudgetCents, reviewed: reviewedFigures(calculated) } }));
+      setChosen(null); setPicking(false); setNote("Plan saved.");
+    } catch (error) { setProblem(error instanceof Error ? error.message : "Couldn’t save your plan."); }
     finally { setSaving(false); }
   }
 
-  return <section aria-labelledby="payoff-title" aria-busy={loading || saving || calculating}>
-    <header className="page-head">
-      <h1 className="page-title" id="payoff-title">Payoff plan</h1>
-      {!choosing && !loading && !loadError && !connectionsLoading && saved.plan && hasCards && <button ref={trigger} className="secondary" onClick={begin}>Change month</button>}
-    </header>
-    {connectionsLoading || (loading && !choosing) ? <p className="muted" role="status">Loading…</p>
-      : loadError && !choosing ? <p className="notice error" role="alert">Couldn’t load your plan. Reload this page to try again.</p>
-      : choosing ? <>
-        <h2 className="step-title" ref={heading} tabIndex={-1}>When do you want to be debt-free?</h2>
-        <p className="muted" id="timeframe-help">{saved.needsRecalculation && "Your previous plan needs to be recalculated. "}Pick a month, then adjust until the payment fits your budget.</p>
-        <PayoffMonthPicker value={targetMonth} onChange={setTargetMonth} disabled={saving} />
-        {targetMonth && <section className="hero result">
-          <div>
-            <PaymentLabel />
-            <p className={`hero-amount${preview ? "" : " is-empty"}${calculating ? " is-outdated" : ""}`} aria-hidden={!current}>{preview ? <PaymentAmount plan={preview.estimate} /> : "$–"}</p>
-            <p className="sr-only" role="status">{calculating ? "Calculating…" : current && preview ? `Monthly payment ${dollars(preview.estimate.monthlyBudgetCents)}` : ""}</p>
-          </div>
-          <div className="actions">
-            {saved.plan && <button className="secondary" disabled={saving} onClick={close}>Cancel</button>}
-            <button className="primary" disabled={saving || paused || !current} onClick={() => void save()}>{saving ? "Saving…" : "Save plan"}</button>
-          </div>
-        </section>}
-        {problem && <div className="notice error" role="alert">{problem.text}{problem.retry && <> <button className="inline-button" onClick={() => setAttempt(attempt + 1)}>Try again</button></>}</div>}
-        {preview && <div className={calculating ? "is-outdated" : undefined}><EstimateDetails plan={preview.estimate} /></div>}
-      </>
-      : saved.plan ? <>
-        <section className="hero">
-          <PaymentLabel />
-          <p className="hero-amount"><PaymentAmount plan={saved.plan} /></p>
-        </section>
-        {saved.stale && <p className="notice" role="status">Your card details or the month have changed since this plan was saved. Select Change month to update it.</p>}
-        <EstimateDetails plan={saved.plan} />
-      </>
-      : <div className="empty-inline">
+  const waiting = connectionsLoading || (loading && !ready);
+  return <section aria-labelledby="payoff-title" aria-busy={waiting || saving}>
+    <h1 className="page-title" id="payoff-title">Payoff plan</h1>
+    {waiting ? <p className="muted" role="status">Loading…</p>
+      : !hasCards ? <div className="empty-inline">
         <p className="muted">Connect a card to create a payoff plan.</p>
         <Link className="primary" href="/">Go to cards</Link>
-      </div>}
+      </div>
+      : loadError ? <p className="notice error" role="alert">Couldn’t load your plan. Reload this page to try again.</p>
+      : model && estimate && cents !== null ? <>
+        {saved.needsRecalculation && <p className="notice">Your previous plan needs to be recalculated. Choose a payment and save it.</p>}
+        {outdated && plan && kept && <p className="notice">Your card details or the month have changed since this plan was saved. {kept.monthlyBudgetCents === plan.monthlyBudgetCents
+          ? `At ${shortDollars(kept.monthlyBudgetCents)} a month, you’d be debt-free by ${monthLabel(kept.estimatedPayoffMonth)}${kept.estimatedPayoffMonth === plan.estimatedPayoffMonth ? ", as before" : ` instead of ${monthLabel(plan.estimatedPayoffMonth)}`}.`
+          : `Your saved ${shortDollars(plan.monthlyBudgetCents)} a month is now ${kept.monthlyBudgetCents > plan.monthlyBudgetCents ? "below the lowest" : "above the highest useful"} payment, ${shortDollars(kept.monthlyBudgetCents)}.`} Save to update it.</p>}
+        <section className="hero planner">
+          <PaymentLabel />
+          <PaymentInput cents={cents} onCommit={commitTyped} disabled={saving} />
+          <PaymentSlider model={model} cents={cents} onChange={choose} disabled={saving}
+            valueText={`${shortDollars(cents)} a month, debt-free by ${monthLabel(estimate.estimatedPayoffMonth)}, ${dollars(estimate.interestCents)} interest`} />
+          <p className="planner-note muted" role="status">{note}</p>
+          <div className="outcomes">
+            <button type="button" ref={dateButton} className="tile outcome-button" aria-expanded={picking} aria-controls={picking ? pickerId : undefined} disabled={saving} onClick={() => setPicking(!picking)}>
+              <span className="tile-label">Debt-free by<span className="link-text">{picking ? "Done" : "Change"}</span></span>
+              <span className="tile-value">{monthLabel(estimate.estimatedPayoffMonth)}</span>
+            </button>
+            <div className="tile">
+              <span className="tile-label">Estimated interest</span>
+              <span className="tile-value">{dollars(estimate.interestCents)}</span>
+            </div>
+          </div>
+          {picking && <PayoffMonthPicker id={pickerId} model={model} value={estimate.estimatedPayoffMonth} onChange={pickMonth} disabled={saving} />}
+          {comparison && <p className="comparison">{comparison}</p>}
+          {!unchanged && <div className="actions">
+            <button className="primary" disabled={saving || connectionsBusy !== null} onClick={() => void save()}>{saving ? "Saving…" : "Save plan"}</button>
+            {plan && chosen !== null && <button className="secondary" disabled={saving} onClick={cancel}>Cancel</button>}
+          </div>}
+        </section>
+        {problem && <p className="notice error" role="alert">{problem}</p>}
+        <EstimateDetails plan={estimate} />
+      </>
+      : <>
+        <p className="notice error" role="alert">{modelError}</p>
+        {plan && <>
+          <section className="hero">
+            <PaymentLabel />
+            <p className="hero-amount"><PaymentAmount plan={plan} /></p>
+            <p className="muted">Your saved plan, debt-free by {monthLabel(plan.estimatedPayoffMonth)}. It can’t be updated until the problem above is fixed.</p>
+          </section>
+          <EstimateDetails plan={plan} />
+        </>}
+      </>}
     {connections.some((connection) => connection.error) && <p className="notice">Some card details couldn’t refresh, so this plan may use earlier balances, APRs, and minimums.</p>}
   </section>;
 }
