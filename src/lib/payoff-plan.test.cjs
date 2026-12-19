@@ -345,3 +345,43 @@ test("typed payments round up to whole dollars; anything else is refused", () =>
   assert.deepEqual(["437", "$1,250", " 437.20 ", "437.", "0"].map(parsePayment), [43700, 125000, 43800, 43700, 0]);
   for (const text of ["", "abc", "-5", "1e3", "4.3.7", "$", "1234567890123"]) assert.equal(parsePayment(text), null);
 });
+
+test("the good value payment is twice a month's interest, at a slider stop", () => {
+  // 5000 at 24% is 100 a month and 1200 at 12% is 12, so 224 rounds up to 225.
+  const two = slider([card("a", 5000, 24, 9000), card("b", 1200, 12, 9000)]);
+  assert.equal(two.goodValueCents, 22500);
+  assert.equal(slider([card("exact", 5000, 24, 9000)]).goodValueCents, 20000, "an amount already at a stop stays");
+  assert.equal(slider([{ ...card("big", 60100, 24, 90000), minimumPayment: 1250 }]).goodValueCents, 241000, "2404 rounds up to the $10 stop");
+  for (const result of [two, slider([{ ...card("big", 60100, 24, 90000), minimumPayment: 1250 }])]) {
+    assert.equal(paymentAt(positionFor(result.goodValueCents, result), result), result.goodValueCents, "dragging can land on it");
+    assert.equal(result.estimate(result.goodValueCents).monthlyBudgetCents, result.goodValueCents);
+  }
+  // Each rate balance counts at its own APR: 1000 at 12% is 10 and 1000 at 24% is 20.
+  const split = { ...card("split", 2000, null, 9000), aprs: [{ percentage: 12, type: "purchase_apr", balance: 1000 }, { percentage: 24, type: "cash_apr", balance: 1000 }] };
+  assert.equal(slider([split]).goodValueCents, 6000);
+});
+
+test("there's no good value payment when the lowest payment already reaches it, or past the highest", () => {
+  assert.equal(slider([card("free", 1000, 0, 2000)]).goodValueCents, null);
+  assert.equal(slider([{ ...card("low", 8000, 12, 9000), minimumPayment: 160 }]).goodValueCents, null, "twice the 80 of interest is the minimum itself");
+  assert.equal(slider([{ ...card("just", 8000, 12, 9000), minimumPayment: 159 }]).goodValueCents, 16000);
+  assert.equal(slider([{ ...card("tiny", 0.01, 30, 100), minimumPayment: 0 }]).goodValueCents, null);
+  const steep = slider([{ ...card("steep", 100, 1000, 2000), minimumPayment: 0 }]);
+  assert.ok(steep.goodValueCents === null || steep.goodValueCents < steep.highestCents);
+});
+
+test("the slider favors payments where an extra dollar matters, at any debt size", () => {
+  const percent = (cents, range) => Math.round(positionFor(cents, range) / SLIDER_MAX * 100);
+  const range = { lowestCents: 17600, highestCents: 611200 };
+  assert.deepEqual([30000, 72000, 100000].map((cents) => percent(cents, range)), [43, 78, 85]);
+  for (const scale of [0.25, 1, 10]) {
+    const scaled = { lowestCents: 17600 * scale, highestCents: 611200 * scale };
+    assert.equal(percent(30000 * scale, scaled), 43);
+    assert.equal(percent(35200 * scale, scaled), 51, "twice the lowest payment is about halfway");
+  }
+  // A narrow range is close to evenly spaced.
+  assert.equal(percent(10500, { lowestCents: 10000, highestCents: 11000 }), 52);
+  // The same $100 takes less of the track the higher it is.
+  const widths = [20000, 50000, 100000, 300000].map((cents) => positionFor(cents + 10000, range) - positionFor(cents, range));
+  for (let i = 1; i < widths.length; i++) assert.ok(widths[i] < widths[i - 1]);
+});
