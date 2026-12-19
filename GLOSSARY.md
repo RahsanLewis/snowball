@@ -36,6 +36,10 @@ _Avoid_: Target month, deadline
 The estimate at the lowest monthly payment that covers every card's minimum and still clears the debt. Other estimates are compared with it.
 _Avoid_: Baseline, do-nothing plan
 
+**Good value payment**:
+The monthly payment from which at least half goes to the debt rather than to interest, counted on today's balances. A rule of thumb, not a recommendation.
+_Avoid_: Optimal payment, sweet spot, recommended payment
+
 **Access**:
 What a person has allowed Snowball to read from a connection's institution through Plaid: card details, transactions, or statements. Each kind is allowed separately.
 _Avoid_: Permission, scope, product (except when discussing Plaid)

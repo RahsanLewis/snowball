@@ -261,13 +261,25 @@ export type PayoffModel = {
   // minimum and still clears the debt within 100 years, to the most that helps: beyond it, paying
   // more saves neither time nor interest.
   lowestCents: number; highestCents: number;
-  // The payoff months at those two payments.
+  // The payment from which at least half goes to the debt, at a slider stop. Null when the lowest
+  // payment already does that, or when it isn't below the highest.
+  goodValueCents: number | null;
+  // The payoff months at the lowest and highest payments.
   latestMonth: string; earliestMonth: string;
   // The estimate at any payment in that range, to the cent.
   estimate: (paymentCents: number) => Estimate;
   // The lowest whole-dollar payment that finishes in exactly this month, or null when none does.
   paymentFor: (month: string) => number | null;
 };
+
+// Twice a month's interest on today's balances, rounded up to a slider stop. Cards in a grace period
+// count too: at this payment they'd usually carry a balance, which ends grace.
+function goodValuePayment(debts: Debt[], lowestCents: number, highestCents: number): number | null {
+  const interest = debts.reduce((sum, debt) => sum + debt.rates.reduce((total, rate) => total + rate.cents * rate.apr / 1200, 0), 0);
+  const step = stepAt(2 * interest);
+  const cents = Math.ceil(2 * interest / step) * step;
+  return cents > lowestCents && cents < highestCents ? cents : null;
+}
 
 // Everything the payment slider and the month picker need, for one set of cards on one day.
 export function payoffModel(connections: Connection[], now = new Date()): PayoffModel {
@@ -302,7 +314,7 @@ export function payoffModel(connections: Connection[], now = new Date()): Payoff
     payments.set(month, payment);
     return payment;
   };
-  return { lowestCents, highestCents, latestMonth, earliestMonth, estimate, paymentFor };
+  return { lowestCents, highestCents, goodValueCents: goodValuePayment(debts, lowestCents, highestCents), latestMonth, earliestMonth, estimate, paymentFor };
 }
 
 // Where each monthly payment sits on the slider. Equal distances multiply the payment by equal

@@ -172,11 +172,20 @@ function PaymentSlider({ model, cents, valueText, onChange, disabled }: {
     onChange(movePayment(cents, stops[event.key], model));
   }
   const position = positionFor(cents, model);
+  const goodValue = model.goodValueCents;
   return <div className="payment-slider">
+    <div className="slider-track">
     <input type="range" min={0} max={SLIDER_MAX} step="any" value={position} aria-label="Monthly payment" aria-valuetext={valueText}
       disabled={disabled || model.lowestCents === model.highestCents} style={{ "--filled": `${position / SLIDER_MAX * 100}%` } as CSSProperties}
       onChange={(event) => onChange(paymentAt(Number(event.target.value), model))} onKeyDown={onKeyDown} />
+    {goodValue !== null && goodValue !== cents && <span className="slider-mark" aria-hidden="true" style={{ "--at": positionFor(goodValue, model) / SLIDER_MAX } as CSSProperties} />}
+    </div>
     <div className="slider-ends muted" aria-hidden="true"><span>{shortDollars(model.lowestCents)} lowest</span><span>{shortDollars(model.highestCents)} highest</span></div>
+    {goodValue !== null && <p className="good-value">
+      <button type="button" className="text-button" disabled={disabled} onClick={() => onChange(goodValue)}>Good value: {shortDollars(goodValue)}</button>
+      <span className="muted">At least half goes to your debt.</span>
+      <InfoTip label="What good value means">Below this, most of each payment goes to interest at first, so small cuts can add years. Paying more still saves interest, but each extra dollar saves less time. A rule of thumb, not advice. <Link href="/about#estimates">How estimates work</Link></InfoTip>
+    </p>}
   </div>;
 }
 
