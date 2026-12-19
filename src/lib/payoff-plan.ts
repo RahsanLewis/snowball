@@ -317,9 +317,9 @@ export function payoffModel(connections: Connection[], now = new Date()): Payoff
   return { lowestCents, highestCents, goodValueCents: goodValuePayment(debts, lowestCents, highestCents), latestMonth, earliestMonth, estimate, paymentFor };
 }
 
-// Where each monthly payment sits on the slider. Equal distances multiply the payment by equal
-// factors, so lower payments, where a few dollars change the payoff month most, get more of the
-// track. Payments are cents; positions run from 0 to SLIDER_MAX.
+// Where each monthly payment sits on the slider. Positions follow 1 ÷ payment, much as the time to
+// pay off does, so an extra dollar moves the thumb less as it matters less, and the largest payments
+// share a small part of the track. Payments are cents; positions run from 0 to SLIDER_MAX.
 
 export const SLIDER_MAX = 1000;
 export type PaymentRange = { lowestCents: number; highestCents: number };
@@ -333,14 +333,14 @@ export function clampPayment(cents: number, { lowestCents, highestCents }: Payme
 
 export function positionFor(cents: number, { lowestCents, highestCents }: PaymentRange): number {
   if (highestCents <= lowestCents) return 0;
-  return SLIDER_MAX * Math.log(clampPayment(cents, { lowestCents, highestCents }) / lowestCents) / Math.log(highestCents / lowestCents);
+  return SLIDER_MAX * ((1 / lowestCents - 1 / clampPayment(cents, { lowestCents, highestCents })) / (1 / lowestCents - 1 / highestCents));
 }
 
 // The nearest stop to a position. The two ends are the range's exact payments.
 export function paymentAt(position: number, range: PaymentRange): number {
   if (position <= 0) return range.lowestCents;
   if (position >= SLIDER_MAX) return range.highestCents;
-  const cents = range.lowestCents * Math.pow(range.highestCents / range.lowestCents, position / SLIDER_MAX);
+  const cents = 1 / (1 / range.lowestCents - position / SLIDER_MAX * (1 / range.lowestCents - 1 / range.highestCents));
   const step = stepAt(cents);
   return clampPayment(Math.round(cents / step) * step, range);
 }

@@ -369,3 +369,19 @@ test("there's no good value payment when the lowest payment already reaches it, 
   const steep = slider([{ ...card("steep", 100, 1000, 2000), minimumPayment: 0 }]);
   assert.ok(steep.goodValueCents === null || steep.goodValueCents < steep.highestCents);
 });
+
+test("the slider favors payments where an extra dollar matters, at any debt size", () => {
+  const percent = (cents, range) => Math.round(positionFor(cents, range) / SLIDER_MAX * 100);
+  const range = { lowestCents: 17600, highestCents: 611200 };
+  assert.deepEqual([30000, 72000, 100000].map((cents) => percent(cents, range)), [43, 78, 85]);
+  for (const scale of [0.25, 1, 10]) {
+    const scaled = { lowestCents: 17600 * scale, highestCents: 611200 * scale };
+    assert.equal(percent(30000 * scale, scaled), 43);
+    assert.equal(percent(35200 * scale, scaled), 51, "twice the lowest payment is about halfway");
+  }
+  // A narrow range is close to evenly spaced.
+  assert.equal(percent(10500, { lowestCents: 10000, highestCents: 11000 }), 52);
+  // The same $100 takes less of the track the higher it is.
+  const widths = [20000, 50000, 100000, 300000].map((cents) => positionFor(cents + 10000, range) - positionFor(cents, range));
+  for (let i = 1; i < widths.length; i++) assert.ok(widths[i] < widths[i - 1]);
+});
