@@ -1,14 +1,13 @@
 import type { Metadata } from "next";
-import { Figtree, Fraunces } from "next/font/google";
+import { Plus_Jakarta_Sans } from "next/font/google";
 import Link from "next/link";
 import { AppHeader } from "@/components/app-header";
 import { ConnectionsProvider, StatusLine } from "@/components/connections-provider";
 import { currentUser } from "@/lib/auth";
 import "./globals.css";
 
-// Figtree for text and Fraunces for headings and large amounts, downloaded at build time and served from this site.
-const sans = Figtree({ subsets: ["latin"], variable: "--font-sans" });
-const display = Fraunces({ subsets: ["latin"], variable: "--font-display" });
+// Plus Jakarta Sans for everything, downloaded at build time and served from this site.
+const sans = Plus_Jakarta_Sans({ subsets: ["latin"], variable: "--font-sans" });
 
 export const metadata: Metadata = {
   title: "Snowball · Your debt, in focus",
@@ -17,7 +16,7 @@ export const metadata: Metadata = {
 
 export default async function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   const signedIn = !!await currentUser();
-  return <html lang="en" className={`${sans.variable} ${display.variable}`}><body className={signedIn ? "signed-in" : "signed-out"}>
+  return <html lang="en" className={sans.variable}><body className={signedIn ? "signed-in" : "signed-out"}>
     <ConnectionsProvider enabled={signedIn}>
       <AppHeader signedIn={signedIn} />
       <div className="content">

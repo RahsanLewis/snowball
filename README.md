@@ -16,7 +16,7 @@ Snowball is a local web app prototype for people who want a clearer picture of t
 - Calculate an Avalanche payoff plan on the **Plan** page by sliding to, or typing, what you can pay each month. The debt-free month and estimated interest change as you drag.
 - Or pick the month you want to be debt-free, and the slider moves to the payment it takes. See a good value payment marked on the slider, the savings compared with the lowest payment, the total paid, and the first month's split, then save the plan that fits.
 - Find calculation assumptions, data notes, and session limitations on the **About** page and in small (i) and * info pop-ups instead of on the main screens.
-- Use a calm, green-branded interface: a sidebar on wide screens and a bottom tab bar on phones, the total owed in a green panel beside what's next, raised white lists, the Figtree and Fraunces typefaces, and automatic light and dark mode. It respects the system's reduced-motion setting.
+- Use a calm, blue-branded interface: a sidebar on wide screens and a bottom tab bar on phones, the total owed in a blue panel beside what's next, raised white lists, the Plus Jakarta Sans typeface, and automatic light and dark mode. It respects the system's reduced-motion setting.
 
 ## Tech Stack
 
@@ -284,7 +284,7 @@ Available checks, subject to the approval workflow:
 
 - `node --conditions=react-server --experimental-transform-types --test src/lib/*.test.cjs` — local unit and API tests; transforms TypeScript in memory.
 - `npm run typecheck` — TypeScript validation without incremental cache output.
-- `npm run build` — production compilation; writes `.next/`, may update generated Next.js typings, and downloads the Figtree and Fraunces font files from Google Fonts.
+- `npm run build` — production compilation; writes `.next/`, may update generated Next.js typings, and downloads the Plus Jakarta Sans font files from Google Fonts.
 - `npm run dev` — local browser walkthrough over HTTPS; writes development output to `.next/` and certificates to `certificates/` (first run asks to trust a local certificate authority), and calls Supabase when signing in and Plaid Production (your real banks) when connecting, refreshing (including automatic refreshes when the app is opened and a bank is due), or disconnecting.
 - `npx drizzle-kit generate` — writes a new migration to `drizzle/` after schema changes; needs no database.
 - `npx drizzle-kit migrate` — applies migrations to the database in `MIGRATION_DATABASE_URL` (or `DATABASE_URL`).
