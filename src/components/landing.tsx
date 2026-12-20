@@ -1,11 +1,11 @@
 import Link from "next/link";
 import type { CSSProperties } from "react";
 
-// Made-up cards for the preview: name, balance, share of its limit used, and artwork hue.
+// Made-up cards for the preview: name, balance, share of its limit used, and artwork shade.
 const sampleCards = [
-  { name: "Everyday Rewards", balance: "$6,240.18", use: 0.62, hue: 210 },
-  { name: "Travel Card", balance: "$4,105.50", use: 0.41, hue: 235 },
-  { name: "Store Card", balance: "$2,134.32", use: 0.85, hue: 262 },
+  { name: "Everyday Rewards", balance: "$6,240.18", use: 0.62, shade: "26%" },
+  { name: "Travel Card", balance: "$4,105.50", use: 0.41, shade: "44%" },
+  { name: "Store Card", balance: "$2,134.32", use: 0.85, shade: "58%" },
 ];
 
 const steps = [
@@ -24,13 +24,13 @@ const promises = [
 function Preview() {
   return <figure className="preview">
     <div className="preview-frame" aria-hidden="true">
-      <div className="hero-panel preview-total">
+      <div className="preview-total">
         <p className="label">Total owed</p>
         <p className="hero-amount">$12,480.00</p>
         <p className="change-value change-down">▼ 4.2% from last month</p>
         <svg viewBox="0 0 300 60" preserveAspectRatio="none">
-          <path d="M0 12 L30 10 L60 16 L90 14 L120 22 L150 20 L180 30 L210 28 L240 38 L270 36 L300 46 L300 60 L0 60 Z" fill="rgb(255 255 255 / 0.14)" />
-          <path d="M0 12 L30 10 L60 16 L90 14 L120 22 L150 20 L180 30 L210 28 L240 38 L270 36 L300 46" fill="none" stroke="#fff" strokeWidth="2" vectorEffect="non-scaling-stroke" />
+          <path d="M0 12 L30 10 L60 16 L90 14 L120 22 L150 20 L180 30 L210 28 L240 38 L270 36 L300 46 L300 60 L0 60 Z" fill="var(--accent)" fillOpacity="0.12" />
+          <path d="M0 12 L30 10 L60 16 L90 14 L120 22 L150 20 L180 30 L210 28 L240 38 L270 36 L300 46" fill="none" stroke="var(--accent)" strokeWidth="2" vectorEffect="non-scaling-stroke" />
         </svg>
       </div>
       <div className="preview-tiles">
@@ -38,7 +38,7 @@ function Preview() {
         <div className="tile"><span className="tile-label">Debt-free in</span><span className="tile-value">3 yr 3 mo</span></div>
       </div>
       <ul className="rows">{sampleCards.map((card) => <li key={card.name}><div className="row">
-        <span className="card-art" style={{ "--hue": card.hue } as CSSProperties} />
+        <span className="card-art" style={{ "--shade": card.shade } as CSSProperties} />
         <span className="row-main"><span className="row-title">{card.name}</span><span className="use-bar"><span style={{ width: `${card.use * 100}%` }} /></span></span>
         <span className="amount">{card.balance}</span>
       </div></li>)}</ul>
