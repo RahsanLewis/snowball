@@ -12,6 +12,22 @@ function Submit({ label }: { label: string }) {
   return <button className="primary large wide" disabled={pending}>{pending ? "One moment…" : label}</button>;
 }
 
+// The frame around every sign-in page: a brand panel beside the form on wide screens. The panel is
+// left out for someone already signed in (changing their password), who has the sidebar instead.
+export function AuthPage({ children }: { children: ReactNode }) {
+  return <div className="auth-split">
+    <aside className="auth-brand hero-panel">
+      <p className="auth-brand-title">Your debt, in focus.</p>
+      <ul>
+        <li>Every card’s balance, APR, and due date in one place</li>
+        <li>A payoff plan built around what you can pay each month</li>
+        <li>Read-only: Snowball can’t move your money</li>
+      </ul>
+    </aside>
+    <section className="auth">{children}</section>
+  </div>;
+}
+
 // One layout for every sign-in form. Errors come from the server, already safe to show.
 export function AuthForm({ action, fields, submit, hidden = {}, footer }: {
   action: Action; fields: Field[]; submit: string; hidden?: Record<string, string>; footer?: ReactNode;

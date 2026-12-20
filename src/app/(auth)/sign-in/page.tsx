@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { AuthForm, GoogleButton } from "@/components/auth-form";
+import { AuthForm, AuthPage, GoogleButton } from "@/components/auth-form";
 import { safeNext } from "@/lib/auth";
 import { signIn, signInWithGoogle } from "../actions";
 
@@ -13,7 +13,7 @@ export default async function SignInPage({ searchParams }: { searchParams: Promi
   const params = await searchParams;
   const next = safeNext(params.next);
   const error = typeof params.error === "string" ? linkErrors[params.error] : undefined;
-  return <section className="auth">
+  return <AuthPage>
     <h1 className="page-title">Sign in</h1>
     {error && <p className="notice error" role="alert">{error}</p>}
     <GoogleButton action={signInWithGoogle} next={next} />
@@ -23,5 +23,5 @@ export default async function SignInPage({ searchParams }: { searchParams: Promi
       { name: "password", label: "Password", type: "password", autoComplete: "current-password" },
     ]} footer={<Link className="text-link" href="/forgot-password">Forgot password?</Link>} />
     <p className="auth-switch muted">New to Snowball? <Link href={`/sign-up${next === "/" ? "" : `?next=${encodeURIComponent(next)}`}`}>Create an account</Link></p>
-  </section>;
+  </AuthPage>;
 }
