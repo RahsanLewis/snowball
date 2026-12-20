@@ -17,6 +17,7 @@ Snowball is a local web app prototype for people who want a clearer picture of t
 - Calculate an Avalanche payoff plan on the **Plan** page by sliding to, or typing, what you can pay each month. The debt-free month and estimated interest change as you drag.
 - Or pick the month you want to be debt-free, and the slider moves to the payment it takes. See a good value payment marked on the slider, the savings compared with the lowest payment, the total paid, and the first month's split, then save the plan that fits.
 - Find calculation assumptions, data notes, and session limitations on the **About** page and in small (i) and * info pop-ups instead of on the main screens.
+- Signed-out visitors get a landing page: what Snowball does, a preview of the home page drawn with sample numbers (labelled as an example), how it works in three steps, and how it handles bank data. On wide screens the sign-in, sign-up, and password pages show the form beside a brand panel.
 - Use a calm, green-branded interface: a sidebar on wide screens and a bottom tab bar on phones, the total owed in a green panel beside what's next, raised white lists, the Figtree and Fraunces typefaces, and automatic light and dark mode. It respects the system's reduced-motion setting.
 
 ## Tech Stack
@@ -211,14 +212,14 @@ snowball/
 │   │   └── schema.ts                    # Tables, row-level security, foreign keys
 │   ├── components/
 │   │   ├── app-header.tsx               # Logo and navigation: sidebar, or top bar and bottom tab bar
-│   │   ├── auth-form.tsx                # Shared sign-in form and Google button
+│   │   ├── auth-form.tsx                # Shared sign-in page frame, form, and Google button
 │   │   ├── balance-change.tsx           # Balance change label that switches between % and $
 │   │   ├── cards.tsx                    # Card list and sorting, card detail, statements
 │   │   ├── charts.tsx                   # Balance history and payoff projection charts, credit use bar, debt split
 │   │   ├── connections-provider.tsx     # Shared connections, Plaid Link (and OAuth resume), status messages
 │   │   ├── dashboard.tsx                # Cards home page: total and its history, next payment, plan summary, debt split, cards
 │   │   ├── info-tip.tsx                 # (i) and * info pop-ups
-│   │   ├── landing.tsx                  # Signed-out home
+│   │   ├── landing.tsx                  # Signed-out home: pitch, sample preview, how it works, data handling
 │   │   ├── oauth-return.tsx             # OAuth return status, or an expired-connection message
 │   │   └── payoff-plan.tsx              # Payment slider, month picker, live estimate, payoff projection, plan summary
 │   ├── proxy.ts                         # Session refresh and private-page redirects
