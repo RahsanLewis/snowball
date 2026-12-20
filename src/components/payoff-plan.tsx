@@ -3,10 +3,11 @@
 import Link from "next/link";
 import { useEffect, useId, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent } from "react";
 import type { Connection, PayoffPlan, PlanPayment } from "@/lib/types";
-import { addMonths, clampPayment, monthsUntilTarget, movePayment, parsePayment, paymentAt, payoffModel, positionFor, reviewedFigures, SLIDER_MAX, type Estimate, type PayoffModel } from "@/lib/payoff-plan";
+import { addMonths, catchUpPayment, clampPayment, monthsUntilTarget, movePayment, parsePayment, paymentAt, payoffModel, positionFor, reviewedFigures, SLIDER_MAX, type Estimate, type PayoffModel } from "@/lib/payoff-plan";
 import { fetchJson, PAGE_LOAD_TIMEOUT_MS } from "@/lib/fetch-json";
-import { dollars, monthLabel } from "@/lib/format";
-import { PayoffProjectionChart } from "./charts";
+import { dollars, dueDate, monthLabel } from "@/lib/format";
+import { lastDayOf, plannedInterestLeft, type MonthCheck, type Milestone, type PaceView } from "@/lib/pace";
+import { PaceChart, PayoffProjectionChart } from "./charts";
 import { useConnections } from "./connections-provider";
 import { InfoTip } from "./info-tip";
 
@@ -112,15 +113,42 @@ function useSavedPlan(connections: Connection[]) {
   return { saved, setSaved, loading, loadError, ready, revision };
 }
 
+// Pace for the saved plan, loaded again whenever the plan or the cards change. Null until it has
+// loaded, and when it can't be: pace is extra, so the plan is shown without it.
+function usePace(plan: PayoffPlan | null, connections: Connection[]): PaceView | null {
+  const [pace, setPace] = useState<PaceView | null>(null);
+  useEffect(() => {
+    let active = true;
+    setPace(null);
+    if (!plan) return;
+    fetchJson<PaceView>("/api/pace", { timeoutMs: PAGE_LOAD_TIMEOUT_MS, fallback: "Couldn’t load your pace." })
+      .then((data) => { if (active) setPace(data); }).catch(() => {});
+    return () => { active = false; };
+  }, [plan, connections]);
+  return pace;
+}
+
+const paceWords = { behind: "Behind", on_pace: "On pace", ahead: "Ahead" } as const;
+// "Behind by $240.00"; on pace has no amount.
+function paceHeadline(check: MonthCheck & { status: NonNullable<MonthCheck["status"]> }): string {
+  const gap = Math.abs(check.owedCents - check.plannedCents);
+  return check.status === "on_pace" ? paceWords.on_pace : `${paceWords[check.status]} by ${dollars(gap)}`;
+}
+
 // Compact plan tile for the home page.
 export function PlanSummary({ connections }: { connections: Connection[] }) {
   const { saved, loading, loadError } = useSavedPlan(connections);
   const plan = saved.plan;
+  const pace = usePace(plan, connections);
+  const latest = pace?.state === "tracked" ? pace.months.at(-1) : undefined;
   return <Link className="tile" href="/plan">
     <span className="tile-label">Payoff plan{!loading && !loadError && plan && saved.stale && <span className="flag">Needs update</span>}</span>
     <span className={`tile-value${plan ? "" : " muted"}`}>{loading ? "…" : loadError ? "Couldn’t load" : plan ? <PaymentAmount plan={plan} /> : "Not set up"}</span>
     {plan ? <span className="muted">Debt-free by {monthLabel(plan.estimatedPayoffMonth)}</span>
       : !loading && !loadError && <span className="link-text">Set up plan</span>}
+    {plan && latest && (latest.status
+      ? <span className={`pace-line pace-${latest.status}`}>{paceHeadline(latest)}<span className="muted"> at the end of {monthLabel(latest.month)}</span></span>
+      : <span className="pace-line muted">Pace couldn’t be checked for {monthLabel(latest.month)}</span>)}
   </Link>;
 }
 
@@ -221,6 +249,66 @@ function savings(estimate: Estimate, lowest: Estimate): string | null {
   return parts.length ? `Saves ${parts.join(" and ")} compared with the lowest payment.` : null;
 }
 
+function milestoneLabel(milestone: Milestone): string {
+  if (milestone.kind === "card") return `Paid off ${milestone.cardName}`;
+  if (milestone.kind === "debt_free") return "Debt-free";
+  return `Debt down by ${{ 25: "a quarter", 50: "half", 75: "three quarters" }[milestone.paidOff]}`;
+}
+
+const monthCount = (months: number) => `${months} ${months === 1 ? "month" : "months"}`;
+
+// Where the saved plan stands: the newest pace check, where today's balances lead, a catch-up
+// payment when behind, the next check, and the milestones reached. `expected` is the saved payment
+// with today's cards; it and `model` are null when no estimate can be made (as when nothing is owed).
+function PaceSection({ pace, plan, model, expected, owedCents, today, onCatchUp, disabled }: {
+  pace: PaceView; plan: PayoffPlan; model: PayoffModel | null; expected: Estimate | null; owedCents: number; today: string;
+  onCatchUp: (cents: number) => void; disabled: boolean;
+}) {
+  const latest = pace.months.at(-1);
+  const status = latest?.status ?? null;
+  const planned = plan.estimatedPayoffMonth;
+  const drift = expected ? monthsBetween(planned, expected.estimatedPayoffMonth) : 0;
+  const catchUp = model && expected && status === "behind" && drift > 0 ? catchUpPayment(model, planned) : null;
+  const interestLeft = plannedInterestLeft(plan, today);
+  const interestSaved = status === "ahead" && expected && interestLeft !== null ? interestLeft - expected.interestCents : 0;
+  const debtFree = pace.milestones.some((milestone) => milestone.kind === "debt_free") && owedCents === 0;
+  return <section className="panel group pace" aria-labelledby="pace-title">
+    <h2 className="panel-title" id="pace-title">Pace <InfoTip label="How pace is worked out">
+      At the end of each month, the total you owe is compared with what your plan had for that month when you saved it. Within {dollars(pace.toleranceCents)} (5% of your monthly payment) is on pace. <Link href="/about#pace">How pace works</Link>
+    </InfoTip></h2>
+    {debtFree ? <p className="pace-status pace-ahead">You’re debt-free.</p>
+      : !latest ? <p className="muted">Your first pace check comes at the end of {monthLabel(addMonths(plan.startMonth, 1))}, your plan’s first payment month.</p>
+      : latest.status === null ? <p className="muted">Pace for {monthLabel(latest.month)} couldn’t be checked: {latest.missing === 1 ? "one card has" : `${latest.missing} cards have`} no balance for its last day. Refreshing can fill it in when the bank shares transactions.</p>
+      : <>
+        <p className={`pace-status pace-${latest.status}`}>{paceHeadline(latest)}</p>
+        <p className="muted">At the end of {monthLabel(latest.month)} you owed {dollars(latest.owedCents)}; your plan had {dollars(latest.plannedCents)}.</p>
+      </>}
+    {!debtFree && expected && (latest?.status ?? null) !== null && <p>
+      Planned debt-free by {monthLabel(planned)}. {drift === 0 ? "You’re still heading for it."
+        : `At ${shortDollars(expected.monthlyBudgetCents)} a month you’re now heading for ${monthLabel(expected.estimatedPayoffMonth)}, ${monthCount(Math.abs(drift))} ${drift > 0 ? "later" : "sooner"}.`}
+      {interestSaved > 0 && ` That’s about ${dollars(interestSaved)} less interest than planned.`}
+    </p>}
+    {catchUp && catchUp.cents > plan.monthlyBudgetCents && <div className="catch-up">
+      <p>{catchUp.reachable
+        ? <><strong>{shortDollars(catchUp.cents)} a month</strong> gets you back to {monthLabel(catchUp.month)}.</>
+        : <>{monthLabel(planned)} is out of reach now. The most that helps, <strong>{shortDollars(catchUp.cents)} a month</strong>, finishes in {monthLabel(catchUp.month)}.</>}</p>
+      <button type="button" className="secondary" disabled={disabled} onClick={() => onCatchUp(catchUp.cents)}>Review catch-up payment</button>
+    </div>}
+    {!debtFree && pace.next && <p className="muted pace-next">Next check: your plan has you at {dollars(pace.next.plannedCents)} by {dueDate(lastDayOf(pace.next.month))}. You owe {dollars(owedCents)} today.</p>}
+    {plan.projection && pace.months.some((check) => check.status !== null) && <PaceChart planned={plan.projection} checks={pace.months} today={{ month: today.slice(0, 7), cents: owedCents }} />}
+    {pace.milestones.length > 0 && <>
+      <h3 className="label milestones-title">Milestones</h3>
+      <ul className="milestones">{pace.milestones.map((milestone) => <li key={milestone.key}>
+        <span className="milestone-mark" aria-hidden="true">✓</span>{milestoneLabel(milestone)}<span className="muted"> · {monthLabel(milestone.month)}</span>
+      </li>)}</ul>
+    </>}
+  </section>;
+}
+
+// What every USD card owes today, in cents, as plans count it: a credit balance owes nothing.
+const owedToday = (connections: Connection[]) => connections.flatMap((connection) => connection.cards)
+  .reduce((sum, card) => card.currency === "USD" && card.balance !== null && card.balance > 0 ? sum + Math.round(card.balance * 100) : sum, 0);
+
 export function PayoffPlanPanel() {
   const { data, loading: connectionsLoading, busy: connectionsBusy } = useConnections();
   const connections = data.connections;
@@ -236,6 +324,7 @@ export function PayoffPlanPanel() {
   const dateButton = useRef<HTMLButtonElement>(null);
   const hasCards = connections.length > 0;
   const plan = saved.plan;
+  const pace = usePace(plan, connections);
 
   const { model, modelError } = useMemo((): { model: PayoffModel | null; modelError: string } => {
     if (!hasCards) return { model: null, modelError: "" };
@@ -247,10 +336,14 @@ export function PayoffPlanPanel() {
   const calculated = useMemo(() => model && cents !== null ? model.estimate(cents) : null, [model, cents]);
   // The saved payment with today's cards. Its notice stays put while the slider moves.
   const kept = useMemo(() => model && plan ? model.estimate(clampPayment(plan.monthlyBudgetCents, model)) : null, [model, plan]);
-  const outdated = saved.stale || (plan !== null && plan.startMonth !== calculated?.startMonth);
+  // Out of date: the set of cards changed, or the plan was saved before pace existed.
+  const outdated = saved.stale;
   const unchanged = plan !== null && !outdated && cents === plan.monthlyBudgetCents;
-  // At its own payment, an up-to-date saved plan is shown exactly as it was saved.
-  const estimate = unchanged ? plan : calculated;
+  // Always today's figures: at the saved payment this is where the plan is heading now, and the
+  // pace section sets it against the plan as it was saved.
+  const estimate = calculated;
+  const paceSection = plan && pace?.state === "tracked" && <PaceSection pace={pace} plan={plan} model={model} expected={kept} owedCents={owedToday(connections)}
+    today={utcDay(now)} onCatchUp={(next) => { choose(next); setNote("Catch-up payment selected. Review it, then save your plan."); }} disabled={saving} />;
   const comparison = estimate && lowest && savings(estimate, lowest);
   const projection = useMemo(() => model && cents !== null ? { chosen: model.projection(cents), lowest: model.projection(model.lowestCents) } : null, [model, cents]);
 
@@ -294,9 +387,11 @@ export function PayoffPlanPanel() {
       : loadError ? <p className="notice error" role="alert">Couldn’t load your plan. Reload this page to try again.</p>
       : model && estimate && cents !== null ? <>
         {saved.needsRecalculation && <p className="notice">Your previous plan needs to be recalculated. Choose a payment and save it.</p>}
-        {outdated && plan && kept && <p className="notice">Your card details changed since you saved. {kept.monthlyBudgetCents === plan.monthlyBudgetCents
+        {outdated && plan && kept && <p className="notice">{plan.projection ? "Your cards changed since you saved, so your pace is paused." : "Save your plan again to start tracking your pace against it."} {kept.monthlyBudgetCents === plan.monthlyBudgetCents
           ? kept.estimatedPayoffMonth === plan.estimatedPayoffMonth ? `You’re still debt-free by ${monthLabel(kept.estimatedPayoffMonth)}.` : `You’d now be debt-free by ${monthLabel(kept.estimatedPayoffMonth)}, not ${monthLabel(plan.estimatedPayoffMonth)}.`
           : `${shortDollars(plan.monthlyBudgetCents)} a month is now ${kept.monthlyBudgetCents > plan.monthlyBudgetCents ? "too low" : "more than helps"}, so the plan moves to ${shortDollars(kept.monthlyBudgetCents)}.`} Save to update.</p>}
+        {!outdated && plan && kept && kept.monthlyBudgetCents !== plan.monthlyBudgetCents && <p className="notice">{shortDollars(plan.monthlyBudgetCents)} a month is now {kept.monthlyBudgetCents > plan.monthlyBudgetCents ? "too low to cover your minimums and clear the debt" : "more than helps"}, so the slider is at {shortDollars(kept.monthlyBudgetCents)}. Save to update your plan.</p>}
+        {paceSection}
         <div className="plan-grid">
         <div>
         <section className="hero planner">
@@ -337,6 +432,7 @@ export function PayoffPlanPanel() {
       </>
       : <>
         <p className="notice error" role="alert">{modelError}</p>
+        {paceSection}
         {plan && <>
           <section className="hero">
             <PaymentLabel />

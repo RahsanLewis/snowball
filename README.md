@@ -16,6 +16,7 @@ Snowball is a local web app prototype for people who want a clearer picture of t
 - Card details refresh on their own: when you open Snowball or return to its tab and any bank is **due for refresh** (its last refresh attempt, successful or not, was more than 12 hours ago), every bank is refreshed in the background while the saved details stay on screen with an "Updating card details…" status. A failed attempt also waits 12 hours; **Refresh** still works anytime.
 - Calculate an Avalanche payoff plan on the **Plan** page by sliding to, or typing, what you can pay each month. The debt-free month and estimated interest change as you drag.
 - Or pick the month you want to be debt-free, and the slider moves to the payment it takes. See a good value payment marked on the slider, the savings compared with the lowest payment, the total paid, and the first month's split, then save the plan that fits.
+- See your **pace** against the saved plan: at each month's end Snowball compares the total owed with what the plan had for that month when it was saved, and says whether you're behind, on pace (within 5% of one monthly payment), or ahead, on the Cards home page and in detail on the Plan page. Behind shows the later month you're heading for and a **catch-up payment** to review and save; ahead shows the earlier month and roughly how much less interest; and **milestones** (a card paid off, the debt down by a quarter, half, and three quarters, debt-free) are listed as they're reached. A chart sets the plan as saved against what was really owed.
 - Find calculation assumptions, data notes, and session limitations on the **About** page and in small (i) and * info pop-ups instead of on the main screens.
 - Signed-out visitors get a landing page: what Snowball does, a preview of the home page drawn with sample numbers (labelled as an example), how it works in three steps, and how it handles bank data. On wide screens the sign-in, sign-up, and password pages show the form beside a brand panel.
 - Use a black-and-white interface with blue as the accent (buttons, links, selection, charts, and the logo): a sidebar on wide screens and a bottom tab bar on phones, figures and lists set straight on the page and divided by hairlines rather than boxed (only controls, notices, and pop-ups keep an edge), the Plus Jakarta Sans typeface, and automatic light and dark mode. It respects the system's reduced-motion setting.
@@ -155,9 +156,20 @@ The calculator splits each card's balance into rate balances and simulates the p
 
 Results are estimates, not guaranteed payoff outcomes. The app does not schedule or make payments. A lower monthly payment takes longer and generally costs more interest.
 
-The browser calculates while you explore, so dragging makes no requests. Saving sends the payment and the figures shown; the server calculates the plan again from its own saved cards, refuses to save if any figure differs (for example, because cards changed in another tab or the date rolled over), and stores its own result. A plan keeps its monthly payment: after card data or the calculation month changes, it's flagged, and the Plan page shows the new debt-free month at the same payment for you to review and save. If that payment no longer covers the minimums, the slider moves to the lowest one that does. Old manually entered plans require recalculation and are not represented as forecasts.
+The browser calculates while you explore, so dragging makes no requests. Saving sends the payment and the figures shown; the server calculates the plan again from its own saved cards, refuses to save if any figure differs (for example, because cards changed in another tab or the date rolled over), and stores its own result. A plan keeps its monthly payment and the payoff projection it had when saved. It's flagged "Needs update" only when the set of cards changes (a card connected or a bank disconnected), and the Plan page then shows the debt-free month at the same payment for you to review and save. Balance, rate, and month changes don't flag it: the Plan page always shows where today's balances lead at the saved payment, and pace sets that against the plan as saved. If that payment no longer covers the minimums, the slider moves to the lowest one that does. Plans saved before pace existed are flagged once, so saving them again starts their pace. Old manually entered plans require recalculation and are not represented as forecasts.
 
 Each user has one saved payoff plan, stored in Postgres; it remains available across reloads, sign-ins, and server restarts. No plan data is written to browser local storage. Calculating or saving a plan does not call Plaid.
+
+### Pace
+
+Saving a plan freezes its payoff projection: the total owed at the end of each month, down to zero in the **planned payoff month**. From the plan's first payment month on, each month that has ended gets a **pace check**: every USD card's balance on the month's last day (from balance history, in UTC; a credit balance counts as $0) is added up and compared with the projection for that month, or with $0 after the planned payoff month. Within 5% of one monthly payment either way is on pace, with no minimum band; above that is behind, below it ahead. See `docs/adr/0001-pace-against-a-projection-frozen-at-save.md` for why.
+
+- A month has no pace when any USD card has no balance for its last day. Rebuilt days must be the exact day; a recorded day up to 3 days earlier counts. It's checked later if history fills in.
+- The **expected payoff month** is the saved payment with today's balances. When behind and heading for a later month, the **catch-up payment** is the lowest whole-dollar payment that still finishes in the planned month (or the nearest earlier month a whole-dollar payment lands in). When even the highest payment finishes later, the Plan page says so. Selecting it only moves the slider; saving is a separate step, and the saved plan's projection becomes the new line.
+- When ahead, the interest saved is the interest the saved plan still had ahead of it today (spread evenly within the month) minus the interest of the expected plan. It's an estimate.
+- **Milestones** are measured from the **starting total**: what was owed when a plan was first saved for the current set of cards. A card that owed money then reaching $0, the total at or below 75%, 50%, and 25% of the starting total, and $0 overall are each reached once, at the first month end they're true. Saving again for the same cards keeps the starting total; a different set of cards, or saving after everything was paid off, starts over.
+- Pace is paused while the plan is out of date. Plans saved before pace existed have no projection and no pace until saved again.
+- Nothing is stored for pace itself: checks and milestones are worked out from the saved plan and balance history each time.
 
 ### Prototype limitations
 
@@ -198,7 +210,7 @@ snowball/
 │   │   ├── auth/
 │   │   │   ├── callback/route.ts        # Finishes Google sign-in
 │   │   │   └── confirm/route.ts         # Email confirmation and reset links
-│   │   ├── about/page.tsx               # Assumptions, data, bank connections, and account notes
+│   │   ├── about/page.tsx               # Assumptions, pace, data, bank connections, and account notes
 │   │   ├── account/page.tsx             # Email, sign-in method, change password, About, sign out
 │   │   ├── cards/
 │   │   │   ├── page.tsx                 # Redirects older /cards links home
@@ -216,13 +228,13 @@ snowball/
 │   │   ├── auth-form.tsx                # Shared sign-in page frame, form, and Google button
 │   │   ├── balance-change.tsx           # Balance change label that switches between % and $
 │   │   ├── cards.tsx                    # Card list with each card's share of the debt, sorting, card detail, statements
-│   │   ├── charts.tsx                   # Balance history and payoff projection charts, credit use bar
+│   │   ├── charts.tsx                   # Balance history, payoff projection, and pace charts, credit use bar
 │   │   ├── connections-provider.tsx     # Shared connections, Plaid Link (and OAuth resume), status messages
 │   │   ├── dashboard.tsx                # Cards home page: total and its history, next payment, plan summary, cards
 │   │   ├── info-tip.tsx                 # (i) and * info pop-ups
 │   │   ├── landing.tsx                  # Signed-out home: pitch, sample preview, how it works, data handling
 │   │   ├── oauth-return.tsx             # OAuth return status, or an expired-connection message
-│   │   └── payoff-plan.tsx              # Payment slider, month picker, live estimate, payoff projection, plan summary
+│   │   └── payoff-plan.tsx              # Payment slider, month picker, live estimate, payoff projection, pace and milestones, plan summary
 │   ├── proxy.ts                         # Session refresh and private-page redirects
 │   └── lib/
 │       ├── auth.ts                      # Current user, redirect safety, auth error messages
