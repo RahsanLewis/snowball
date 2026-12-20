@@ -2,13 +2,13 @@
 
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
-import { useEffect, useRef, useState, useSyncExternalStore, type CSSProperties } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties } from "react";
 import { cardKey } from "@/lib/balance-history";
 import { fetchJson, PAGE_LOAD_TIMEOUT_MS } from "@/lib/fetch-json";
 import { dueDate, money } from "@/lib/format";
 import { graceAtStart } from "@/lib/payoff-plan";
 import { formatSort, parseSort, SORT_KEYS, sortCards, sortDetail, type CardSort, type SortKey } from "@/lib/sort-cards";
-import { dateKey } from "@/lib/summary";
+import { dateKey, debtSplit } from "@/lib/summary";
 import type { Card, Connection, StatementSummary } from "@/lib/types";
 import { BalanceChange } from "./balance-change";
 import { BalanceHistoryChart, cardShade, CreditUseBar, creditUseLabel } from "./charts";
@@ -84,11 +84,21 @@ function SortControl({ sort }: { sort: CardSort }) {
   </div>;
 }
 
-// One card's row. details: what the muted line under its name says.
-// The card's link covers the whole row; the balance change is a separate button on top of it.
-function CardRow({ connection, card, details }: { connection: Connection; card: Card; details: (string | null)[] }) {
+// Each card's share of the total owed, as its row says it ("42% of debt"), keyed by cardKey. Empty
+// unless two or more cards owe money: one card's share is always all of it.
+type Shares = Map<string, string>;
+function debtShares(connections: Connection[]): Shares {
+  const split = debtSplit(connections);
+  if (split.length < 2) return new Map();
+  return new Map(split.map(({ card, connection, share }) => [cardKey(connection.id, card.id), `${share < 0.005 ? "under 1%" : `${Math.round(share * 100)}%`} of debt`]));
+}
+
+// One card's row. details: what the muted line under its name says, before its credit use and its
+// share of the debt. The card's link covers the whole row; the balance change is a separate button
+// on top of it.
+function CardRow({ connection, card, details, shares }: { connection: Connection; card: Card; details: (string | null)[]; shares: Shares }) {
   const { changes } = useConnections();
-  const line = [...details, creditUseLabel(card)].filter(Boolean).join(" · ");
+  const line = [...details, creditUseLabel(card), shares.get(cardKey(connection.id, card.id))].filter(Boolean).join(" · ");
   return <li>
     <div className="row">
       <span className="card-art" aria-hidden="true" style={{ "--shade": cardShade(card) } as CSSProperties} />
@@ -105,7 +115,7 @@ function CardRow({ connection, card, details }: { connection: Connection; card: 
 const maskLabel = (card: Card) => card.mask && `•••• ${card.mask}`;
 
 // An institution's heading, any problem with it, and its cards unless they're listed elsewhere.
-function InstitutionGroup({ connection, showCards }: { connection: Connection; showCards: boolean }) {
+function InstitutionGroup({ connection, showCards, shares }: { connection: Connection; showCards: boolean; shares: Shares }) {
   const { disabled, disconnect } = useConnections();
   return <section className="group" aria-labelledby={`institution-${connection.id}`}>
     <div className="group-head">
@@ -115,7 +125,7 @@ function InstitutionGroup({ connection, showCards }: { connection: Connection; s
     </div>
     {connection.error && <p className="notice error" role="alert">{connection.error}{connection.fetchedAt ? " Showing previously fetched details." : ""}</p>}
     {showCards && connection.cards.length > 0 && <ul className="rows">
-      {connection.cards.map((card) => <CardRow key={card.id} connection={connection} card={card} details={[maskLabel(card)]} />)}
+      {connection.cards.map((card) => <CardRow key={card.id} connection={connection} card={card} details={[maskLabel(card)]} shares={shares} />)}
     </ul>}
     {!connection.cards.length && !connection.error && <p className="notice">No credit cards were returned for this connection.</p>}
   </section>;
@@ -129,13 +139,14 @@ export function CardGroups() {
   const sortable = data.connections.reduce((count, connection) => count + connection.cards.length, 0) > 1;
   const grouped = !sortable || saved.key === "bank";
   const today = dateKey(new Date());
+  const shares = useMemo(() => debtShares(data.connections), [data.connections]);
   return <>
     {sortable && <SortControl sort={saved} />}
     {data.connections.filter((connection) => grouped || connection.error || !connection.cards.length)
-      .map((connection) => <InstitutionGroup key={connection.id} connection={connection} showCards={grouped} />)}
+      .map((connection) => <InstitutionGroup key={connection.id} connection={connection} showCards={grouped} shares={shares} />)}
     {!grouped && <ul className="rows" aria-label={`Cards sorted by ${saved.key === "apr" ? "APR" : SORT_LABELS[saved.key].toLowerCase()}`}>
       {sortCards(data.connections, saved, today).map(({ card, connection }) => <CardRow key={cardKey(connection.id, card.id)} connection={connection} card={card}
-        details={[connection.institution, maskLabel(card), sortDetail(card, saved.key, today)]} />)}
+        details={[connection.institution, maskLabel(card), sortDetail(card, saved.key, today)]} shares={shares} />)}
     </ul>}
   </>;
 }

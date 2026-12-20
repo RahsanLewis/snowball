@@ -5,7 +5,7 @@ import { dueDate, money } from "@/lib/format";
 import { dateKey, nextPaymentDue, totalOwed } from "@/lib/summary";
 import { BalanceChange } from "./balance-change";
 import { CardGroups } from "./cards";
-import { BalanceHistoryChart, DebtSplit } from "./charts";
+import { BalanceHistoryChart } from "./charts";
 import { useConnections } from "./connections-provider";
 import { InfoTip } from "./info-tip";
 import { PlanSummary } from "./payoff-plan";
@@ -48,7 +48,6 @@ export function Dashboard() {
       <PlanSummary connections={data.connections} />
     </div>
     </div>
-    <DebtSplit connections={data.connections} />
     <section aria-labelledby="cards-title">
       <header className="section-head">
         <h2 id="cards-title">Cards</h2>
