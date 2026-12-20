@@ -7,6 +7,23 @@ export function totalOwed(connections: Connection[]) {
   return { totalUsd: usd.reduce((sum, card) => sum + card.balance!, 0), included: usd.length, count: cards.length };
 }
 
+// Credit use: a card's balance as a share of its credit limit, where 1 is the whole limit and more
+// is over it. Null without a balance or a limit above zero; a credit balance counts as none used.
+export function creditUse(card: Card): number | null {
+  const { balance, creditLimit } = card;
+  if (balance === null || creditLimit === null || !Number.isFinite(balance) || !Number.isFinite(creditLimit) || creditLimit <= 0) return null;
+  return Math.max(0, balance) / creditLimit;
+}
+
+// How the total owed divides between cards: every USD card that owes money, largest first, with its
+// share of the total (shares add up to 1). Ties keep institution/card order.
+export function debtSplit(connections: Connection[]): { card: Card; connection: Connection; share: number }[] {
+  const owing = connections.flatMap((connection) => connection.cards.map((card) => ({ card, connection })))
+    .filter(({ card }) => card.currency === "USD" && card.balance !== null && Number.isFinite(card.balance) && card.balance > 0);
+  const total = owing.reduce((sum, { card }) => sum + card.balance!, 0);
+  return owing.map((item) => ({ ...item, share: item.card.balance! / total })).sort((a, b) => b.card.balance! - a.card.balance!);
+}
+
 // The user's local calendar date as YYYY-MM-DD, comparable with Plaid due dates.
 export function dateKey(date: Date): string {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;

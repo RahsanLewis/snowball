@@ -6,6 +6,7 @@ import type { Connection, PayoffPlan, PlanPayment } from "@/lib/types";
 import { addMonths, clampPayment, monthsUntilTarget, movePayment, parsePayment, paymentAt, payoffModel, positionFor, reviewedFigures, SLIDER_MAX, type Estimate, type PayoffModel } from "@/lib/payoff-plan";
 import { fetchJson, PAGE_LOAD_TIMEOUT_MS } from "@/lib/fetch-json";
 import { dollars, monthLabel } from "@/lib/format";
+import { PayoffProjectionChart } from "./charts";
 import { useConnections } from "./connections-provider";
 import { InfoTip } from "./info-tip";
 
@@ -251,6 +252,7 @@ export function PayoffPlanPanel() {
   // At its own payment, an up-to-date saved plan is shown exactly as it was saved.
   const estimate = unchanged ? plan : calculated;
   const comparison = estimate && lowest && savings(estimate, lowest);
+  const projection = useMemo(() => model && cents !== null ? { chosen: model.projection(cents), lowest: model.projection(model.lowestCents) } : null, [model, cents]);
 
   function choose(next: number) { setChosen(next); setNote(""); setProblem(""); }
   function commitTyped(text: string) {
@@ -282,7 +284,7 @@ export function PayoffPlanPanel() {
   }
 
   const waiting = connectionsLoading || (loading && !ready);
-  return <section className="narrow" aria-labelledby="payoff-title" aria-busy={waiting || saving}>
+  return <section aria-labelledby="payoff-title" aria-busy={waiting || saving}>
     <h1 className="page-title" id="payoff-title">Payoff plan</h1>
     {waiting ? <p className="muted" role="status">Loading…</p>
       : !hasCards ? <div className="empty-inline">
@@ -295,6 +297,8 @@ export function PayoffPlanPanel() {
         {outdated && plan && kept && <p className="notice">Your card details changed since you saved. {kept.monthlyBudgetCents === plan.monthlyBudgetCents
           ? kept.estimatedPayoffMonth === plan.estimatedPayoffMonth ? `You’re still debt-free by ${monthLabel(kept.estimatedPayoffMonth)}.` : `You’d now be debt-free by ${monthLabel(kept.estimatedPayoffMonth)}, not ${monthLabel(plan.estimatedPayoffMonth)}.`
           : `${shortDollars(plan.monthlyBudgetCents)} a month is now ${kept.monthlyBudgetCents > plan.monthlyBudgetCents ? "too low" : "more than helps"}, so the plan moves to ${shortDollars(kept.monthlyBudgetCents)}.`} Save to update.</p>}
+        <div className="plan-grid">
+        <div>
         <section className="hero planner">
           <PaymentLabel />
           <PaymentInput cents={cents} onCommit={commitTyped} disabled={saving} />
@@ -321,7 +325,15 @@ export function PayoffPlanPanel() {
           </div>}
         </section>
         {problem && <p className="notice error" role="alert">{problem}</p>}
-        <FirstMonth plan={estimate} />
+        </div>
+        <div>
+          {projection && <section className="panel group" aria-labelledby="projection-title">
+            <h2 className="panel-title" id="projection-title">Payoff projection</h2>
+            <PayoffProjectionChart chosen={projection.chosen} lowest={projection.lowest} paymentCents={cents} lowestCents={model.lowestCents} />
+          </section>}
+          <FirstMonth plan={estimate} />
+        </div>
+        </div>
       </>
       : <>
         <p className="notice error" role="alert">{modelError}</p>

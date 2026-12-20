@@ -5,6 +5,7 @@ import { dueDate, money } from "@/lib/format";
 import { dateKey, nextPaymentDue, totalOwed } from "@/lib/summary";
 import { BalanceChange } from "./balance-change";
 import { CardGroups } from "./cards";
+import { BalanceHistoryChart, DebtSplit } from "./charts";
 import { useConnections } from "./connections-provider";
 import { InfoTip } from "./info-tip";
 import { PlanSummary } from "./payoff-plan";
@@ -20,6 +21,7 @@ export function Dashboard() {
   </section>;
 
   const { totalUsd, included, count } = totalOwed(data.connections);
+  const history = changes?.series.total;
   const next = nextPaymentDue(data.connections, dateKey(new Date()));
   return <>
     <div className="overview">
@@ -29,6 +31,10 @@ export function Dashboard() {
       </InfoTip></h1>
       <p className="hero-amount">{included ? money(totalUsd, "USD") : "—"}</p>
       {included > 0 && <BalanceChange comparison={changes?.total} currency="USD" />}
+      {included > 0 && history && <>
+        <BalanceHistoryChart points={history.points} currency="USD" compact />
+        {history.included < history.count && history.points.length > 1 && <p className="muted chart-note">The chart covers the {history.included} of {history.count} cards that have history.</p>}
+      </>}
     </section>
     <div className="tiles">
       {next ? <Link className="tile" href={`/cards/${encodeURIComponent(next.card.id)}`}>
@@ -42,6 +48,7 @@ export function Dashboard() {
       <PlanSummary connections={data.connections} />
     </div>
     </div>
+    <DebtSplit connections={data.connections} />
     <section aria-labelledby="cards-title">
       <header className="section-head">
         <h2 id="cards-title">Cards</h2>

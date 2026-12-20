@@ -94,6 +94,17 @@ test("the balance history API compares today's balance with the same day a month
   assert.deepEqual(body.total, { ...card, included: 1, count: 1 });
 });
 
+test("the balance history API serves each card's and the total's series for charts", async () => {
+  user = userA;
+  const { series } = await changes();
+  const points = series.cards["item-h/card-h"];
+  assert.deepEqual(points[0], { day: daysAgo(41), cents: 70000 }, "from the day before the earliest transaction");
+  assert.deepEqual(points.find((point) => point.day === daysAgo(20)), { day: daysAgo(20), cents: 40000 });
+  assert.deepEqual(points.at(-1), { day: today, cents: 50000 }, "to today's balance");
+  assert.equal(points.length, 42, "one point a day");
+  assert.deepEqual(series.total, { points, included: 1, count: 1 });
+});
+
 test("a refresh never replaces a recorded day with a rebuilt one", async () => {
   user = userA;
   await testDb.client.query("update balance_history set balance_cents = 12345, source = 'recorded' where plaid_item_id = 'item-h' and day = $1", [daysAgo(20)]);

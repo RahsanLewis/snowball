@@ -11,6 +11,7 @@ import { formatSort, parseSort, SORT_KEYS, sortCards, sortDetail, type CardSort,
 import { dateKey } from "@/lib/summary";
 import type { Card, Connection, StatementSummary } from "@/lib/types";
 import { BalanceChange } from "./balance-change";
+import { BalanceHistoryChart, cardHue, CreditUseBar, creditUseLabel } from "./charts";
 import { useConnections } from "./connections-provider";
 import { InfoTip } from "./info-tip";
 
@@ -83,18 +84,15 @@ function SortControl({ sort }: { sort: CardSort }) {
   </div>;
 }
 
-// A steady green-to-blue hue for a card's stand-in artwork, from its name and last digits.
-const cardHue = (card: Card) => 140 + [...`${card.name}${card.mask ?? ""}`].reduce((sum, letter) => (sum * 31 + letter.charCodeAt(0)) % 100, 7);
-
 // One card's row. details: what the muted line under its name says.
 // The card's link covers the whole row; the balance change is a separate button on top of it.
 function CardRow({ connection, card, details }: { connection: Connection; card: Card; details: (string | null)[] }) {
   const { changes } = useConnections();
-  const line = details.filter(Boolean).join(" · ");
+  const line = [...details, creditUseLabel(card)].filter(Boolean).join(" · ");
   return <li>
     <div className="row">
       <span className="card-art" aria-hidden="true" style={{ "--hue": cardHue(card) } as CSSProperties} />
-      <span className="row-main"><Link className="row-title row-link" href={cardHref(card.id)}>{card.name}</Link>{line && <span className="muted">{line}</span>}</span>
+      <span className="row-main"><Link className="row-title row-link" href={cardHref(card.id)}>{card.name}</Link>{line && <span className="muted">{line}</span>}<CreditUseBar card={card} /></span>
       <span className="row-side">
         <span className="amount">{money(card.balance, card.currency)}</span>
         <BalanceChange comparison={changes?.cards[cardKey(connection.id, card.id)]} currency={card.currency} />
@@ -168,6 +166,7 @@ export function CardDetail() {
     <p className="muted subtitle">It may have been disconnected, or the server restarted.</p>
   </div>;
 
+  const history = changes?.series.cards[cardKey(connection.id, card.id)] ?? [];
   return <div className="narrow">
     <Link className="back" href="/"><span aria-hidden="true">‹</span> Cards</Link>
     <section className="hero">
@@ -177,6 +176,10 @@ export function CardDetail() {
       <BalanceChange comparison={changes?.cards[cardKey(connection.id, card.id)]} currency={card.currency} />
     </section>
     {connection.error && <p className="notice error" role="alert">{connection.error}{connection.fetchedAt ? " Showing previously fetched details." : ""}</p>}
+    {history.length > 1 && <section className="group">
+      <div className="group-head"><h2>Balance history</h2></div>
+      <div className="panel"><BalanceHistoryChart points={history} currency={card.currency} /></div>
+    </section>}
     <section className="group">
       <div className="group-head"><h2>Payment</h2></div>
       <dl className="details">
@@ -199,6 +202,7 @@ export function CardDetail() {
         </InfoTip></> : "Not provided"}</dd></div>}
         {graceLabel(card) && <div><dt>Grace period</dt><dd>{graceLabel(card)}</dd></div>}
         <div><dt>Credit limit</dt><dd>{money(card.creditLimit, card.currency)}</dd></div>
+        {creditUseLabel(card) && <div><dt>Credit use</dt><dd className="use-detail">{creditUseLabel(card)}<CreditUseBar card={card} /></dd></div>}
       </dl>
     </section>
     {(card.statement?.closedOn || typeof card.statement?.paidSince === "number") && <section className="group">

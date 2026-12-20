@@ -139,6 +139,8 @@ function simulate(debts: Debt[], budget: number, months: number, now: Date) {
   let interestCents = 0;
   let totalPaidCents = 0;
   let initialPayments: PlanPayment[] = [];
+  // The total owed at the end of each month, for the payoff projection.
+  const monthEndCents: number[] = [];
   const accrue = () => { for (const rates of cards) for (const rate of rates) rate.accrued += (rate.cents + rate.accrued) * rate.apr / 36500; };
   const owed = (card: number) => cards[card].reduce((sum, rate) => sum + rate.cents, 0);
   const pay = (card: number, rates: Rate[], cents: number) => {
@@ -198,12 +200,13 @@ function simulate(debts: Debt[], budget: number, months: number, now: Date) {
       endDay(day, days, due);
     }
     totalPaidCents += budget - left;
+    monthEndCents.push(debts.reduce((sum, _debt, card) => sum + owed(card), 0));
     if (!safeCents(interestCents) || !safeCents(totalPaidCents) || cards.some((rates) => rates.some((rate) => !safeCents(rate.cents)))) return null;
     if (month === 1) initialPayments = debts.map(({ minimumCents: _minimum, dueDay: _due, closeDay: _close, statement: _statement, rates, ...debt }, card) => ({
       ...debt, rates: rates.map(({ type, apr, cents }) => ({ type, apr, balanceCents: cents })), paymentCents: paid[card] }));
     // Paid off once nothing is owed and no interest is waiting to post (a card in grace has its waived).
     if (cards.every((rates, card) => rates.every((rate) => rate.cents === 0 && (states[card].grace || Math.round(rate.accrued) === 0)))) {
-      return { interestCents, totalPaidCents, initialPayments, payoffMonths: month };
+      return { interestCents, totalPaidCents, initialPayments, payoffMonths: month, monthEndCents };
     }
   }
   return null;
@@ -256,6 +259,7 @@ export function calculatePlan(connections: Connection[], duration: number, now =
   return toEstimate(outcome, payment, duration, now);
 }
 
+export type ProjectionPoint = { month: string; cents: number };
 export type PayoffModel = {
   // The payments a plan can have, in whole dollars (as cents): from the least that covers every
   // minimum and still clears the debt within 100 years, to the most that helps: beyond it, paying
@@ -268,6 +272,9 @@ export type PayoffModel = {
   latestMonth: string; earliestMonth: string;
   // The estimate at any payment in that range, to the cent.
   estimate: (paymentCents: number) => Estimate;
+  // The payoff projection at any payment in that range: today's total owed under the start month,
+  // then the total owed at the end of each month, down to zero in the payoff month.
+  projection: (paymentCents: number) => ProjectionPoint[];
   // The lowest whole-dollar payment that finishes in exactly this month, or null when none does.
   paymentFor: (month: string) => number | null;
 };
@@ -290,14 +297,24 @@ export function payoffModel(connections: Connection[], now = new Date()): Payoff
   const highestCents = lowestPayment(debts, soonest.payoffMonths, now, 100, 0, most, soonest.interestCents);
   const lowestCents = lowestPayment(debts, MAX_MONTHS, now, 100, 0, highestCents);
 
-  const estimate = (paymentCents: number) => {
+  const outcomeAt = (paymentCents: number) => {
     if (!Number.isSafeInteger(paymentCents) || paymentCents < lowestCents || paymentCents > highestCents) {
       throw new Error("Choose a monthly payment within the range your cards allow.");
     }
     const outcome = simulate(debts, paymentCents, MAX_MONTHS, now);
     if (!outcome) throw new Error("Could not calculate a payoff plan within the supported range.");
+    return outcome;
+  };
+  const estimate = (paymentCents: number) => {
+    const outcome = outcomeAt(paymentCents);
     return toEstimate(outcome, paymentCents, outcome.payoffMonths, now);
   };
+  const startMonth = monthKey(now);
+  const owedToday = debts.reduce((sum, debt) => sum + debt.rates.reduce((total, rate) => total + rate.cents, 0), 0);
+  const projection = (paymentCents: number) => [
+    { month: startMonth, cents: owedToday },
+    ...outcomeAt(paymentCents).monthEndCents.map((cents, index) => ({ month: addMonths(startMonth, index + 1), cents })),
+  ];
   const latestMonth = estimate(lowestCents).estimatedPayoffMonth;
   const earliestMonth = estimate(highestCents).estimatedPayoffMonth;
 
@@ -314,7 +331,7 @@ export function payoffModel(connections: Connection[], now = new Date()): Payoff
     payments.set(month, payment);
     return payment;
   };
-  return { lowestCents, highestCents, goodValueCents: goodValuePayment(debts, lowestCents, highestCents), latestMonth, earliestMonth, estimate, paymentFor };
+  return { lowestCents, highestCents, goodValueCents: goodValuePayment(debts, lowestCents, highestCents), latestMonth, earliestMonth, estimate, projection, paymentFor };
 }
 
 // Where each monthly payment sits on the slider. Positions follow 1 ÷ payment, much as the time to
