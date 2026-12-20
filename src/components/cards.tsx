@@ -83,8 +83,8 @@ function SortControl({ sort }: { sort: CardSort }) {
   </div>;
 }
 
-// A steady blue-to-violet hue for a card's stand-in artwork, from its name and last digits.
-const cardHue = (card: Card) => 200 + [...`${card.name}${card.mask ?? ""}`].reduce((sum, letter) => (sum * 31 + letter.charCodeAt(0)) % 70, 7);
+// A steady shade of grey for a card's stand-in artwork, from its name and last digits.
+const cardShade = (card: Card) => `${24 + [...`${card.name}${card.mask ?? ""}`].reduce((sum, letter) => (sum * 31 + letter.charCodeAt(0)) % 36, 7)}%`;
 
 // One card's row. details: what the muted line under its name says.
 // The card's link covers the whole row; the balance change is a separate button on top of it.
@@ -93,7 +93,7 @@ function CardRow({ connection, card, details }: { connection: Connection; card: 
   const line = details.filter(Boolean).join(" · ");
   return <li>
     <div className="row">
-      <span className="card-art" aria-hidden="true" style={{ "--hue": cardHue(card) } as CSSProperties} />
+      <span className="card-art" aria-hidden="true" style={{ "--shade": cardShade(card) } as CSSProperties} />
       <span className="row-main"><Link className="row-title row-link" href={cardHref(card.id)}>{card.name}</Link>{line && <span className="muted">{line}</span>}</span>
       <span className="row-side">
         <span className="amount">{money(card.balance, card.currency)}</span>
