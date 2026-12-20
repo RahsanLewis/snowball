@@ -16,7 +16,7 @@ Snowball is a local web app prototype for people who want a clearer picture of t
 - Calculate an Avalanche payoff plan on the **Plan** page by sliding to, or typing, what you can pay each month. The debt-free month and estimated interest change as you drag.
 - Or pick the month you want to be debt-free, and the slider moves to the payment it takes. See a good value payment marked on the slider, the savings compared with the lowest payment, the total paid, and the first month's split, then save the plan that fits.
 - Find calculation assumptions, data notes, and session limitations on the **About** page and in small (i) and * info pop-ups instead of on the main screens.
-- Use a minimal, Apple-style interface: one narrow column of grouped lists on every screen size, a header that stays in view, system fonts, and automatic light and dark mode. It respects the system's reduced-motion and reduced-transparency settings.
+- Use a black-and-white interface with blue as the accent (buttons, links, selection, charts, and the logo): a sidebar on wide screens and a bottom tab bar on phones, figures and lists set straight on the page and divided by hairlines rather than boxed (only controls, notices, and pop-ups keep an edge), the Plus Jakarta Sans typeface, and automatic light and dark mode. It respects the system's reduced-motion setting.
 
 ## Tech Stack
 
@@ -119,7 +119,7 @@ The tables (`plaid_items`, `payoff_plans`, `account_locks`) have row-level secur
 
 ## Usage
 
-1. Open the app and select **Create account** (email and password, then confirm through the emailed link) or **Continue with Google**. Signed-out visitors to private pages are sent to **Sign in** and returned afterwards. Use the header to switch between **Cards** (the home page) and **Plan**, and its person icon for **Account**, where you can change your password, open **About**, or sign out. **About** is also linked at the bottom of every page.
+1. Open the app and select **Create account** (email and password, then confirm through the emailed link) or **Continue with Google**. Signed-out visitors to private pages are sent to **Sign in** and returned afterwards. Use the sidebar (the tab bar at the bottom on phones) to switch between **Cards** (the home page), **Plan**, and **Account**, where you can change your password, open **About**, or sign out. **About** is also linked at the bottom of every page.
 2. Select **Connect credit card** (or **Connect card**, once you have one), choose your bank, and sign in through Plaid. For OAuth banks, Plaid sends you to the bank's website and back to `/oauth`, where Link reopens to finish; the link token is kept in this tab's session storage only for that round trip. Snowball never sees your bank password.
 3. The Cards page shows the total owed, the next payment due, your payoff plan, and your cards. Select a card to review its balance, APR categories, minimum payment, and due date.
 4. Select **Refresh** on the Cards page to fetch the data currently available from Plaid.
@@ -202,13 +202,13 @@ snowball/
 │   │   ├── oauth/page.tsx               # Return page for OAuth banks; Link resumes here
 │   │   ├── plan/page.tsx                # Payoff plan calculator
 │   │   ├── globals.css                  # Design tokens, light/dark themes, components
-│   │   ├── layout.tsx                   # Header, status line, footer, shared connection state
+│   │   ├── layout.tsx                   # Fonts, navigation, status line, footer, shared connection state
 │   │   └── page.tsx                     # Cards home page, or landing when signed out
 │   ├── db/
 │   │   ├── client.ts                    # Server-only Postgres connection (Drizzle)
 │   │   └── schema.ts                    # Tables, row-level security, foreign keys
 │   ├── components/
-│   │   ├── app-header.tsx               # Cards and Plan switcher, account link
+│   │   ├── app-header.tsx               # Logo and navigation: sidebar, or top bar and bottom tab bar
 │   │   ├── auth-form.tsx                # Shared sign-in form and Google button
 │   │   ├── balance-change.tsx           # Balance change label that switches between % and $
 │   │   ├── cards.tsx                    # Card list and sorting, card detail, statements
@@ -284,7 +284,7 @@ Available checks, subject to the approval workflow:
 
 - `node --conditions=react-server --experimental-transform-types --test src/lib/*.test.cjs` — local unit and API tests; transforms TypeScript in memory.
 - `npm run typecheck` — TypeScript validation without incremental cache output.
-- `npm run build` — production compilation; writes `.next/` and may update generated Next.js typings.
+- `npm run build` — production compilation; writes `.next/`, may update generated Next.js typings, and downloads the Plus Jakarta Sans font files from Google Fonts.
 - `npm run dev` — local browser walkthrough over HTTPS; writes development output to `.next/` and certificates to `certificates/` (first run asks to trust a local certificate authority), and calls Supabase when signing in and Plaid Production (your real banks) when connecting, refreshing (including automatic refreshes when the app is opened and a bank is due), or disconnecting.
 - `npx drizzle-kit generate` — writes a new migration to `drizzle/` after schema changes; needs no database.
 - `npx drizzle-kit migrate` — applies migrations to the database in `MIGRATION_DATABASE_URL` (or `DATABASE_URL`).

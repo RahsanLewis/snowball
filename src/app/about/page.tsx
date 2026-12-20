@@ -1,7 +1,7 @@
 import Link from "next/link";
 
 export default function AboutPage() {
-  return <article className="prose">
+  return <article className="prose narrow">
     <h1 className="page-title">About Snowball</h1>
     <p className="muted subtitle">How the numbers are worked out, and what this prototype keeps.</p>
 
