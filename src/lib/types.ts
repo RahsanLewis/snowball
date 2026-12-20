@@ -62,17 +62,31 @@ export type PlanPayment = {
   rates: { type: string; apr: number; balanceCents: number }[];
   paymentCents: number;
 };
+// One month of a saved plan's payoff projection: the total owed at the month's end, and the
+// interest posted from the plan's start up to then. The first point is the day the plan was saved.
+export type SavedProjectionPoint = { month: string; cents: number; interestCents: number };
+
+// What milestones are measured from: the day and total owed when a plan was first saved for this
+// set of cards, and the cards (as connectionId/cardId) that owed money then.
+export type Journey = { startedOn: string; startingTotalCents: number; cards: string[] };
+
 export type PayoffPlan = {
-  version: 3;
+  // Version 3 plans were saved before pace existed: they have no projection or journey.
+  version: 3 | 4;
   years: number;
   months: number;
   startMonth: string;
   targetMonth: string;
+  // The planned payoff month: fixed when the plan is saved.
   estimatedPayoffMonth: string;
   monthlyBudgetCents: number;
   interestCents: number;
   totalPaidCents: number;
   method: "avalanche";
   initialPayments: PlanPayment[];
+  // Identifies the set of cards the plan was saved with; the plan is out of date when it changes.
   sourceFingerprint: string;
+  // The payoff projection as it was when the plan was saved, which pace is measured against.
+  projection?: SavedProjectionPoint[];
+  journey?: Journey;
 };

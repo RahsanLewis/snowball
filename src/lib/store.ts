@@ -1,14 +1,16 @@
 import "server-only";
+import { randomBytes } from "node:crypto";
 import { and, asc, eq, lt, sql } from "drizzle-orm";
+import { authUsers } from "drizzle-orm/supabase";
 import { db } from "@/db/client";
-import { accountLocks, balanceHistory, payoffPlans, plaidItems } from "@/db/schema";
+import { accountLocks, accountSettings, balanceHistory, paceEmails, payoffPlans, plaidItems } from "@/db/schema";
 import { cents, rebuildBalances, utcDay, type HistoryDay } from "@/lib/balance-history";
 import { decryptSecret, encryptSecret } from "@/lib/crypto";
 import { statementClose, type CardTransaction } from "@/lib/derived-apr";
 import type { Card, Connection, PayoffPlan } from "@/lib/types";
 
 // Account data: each person's connections and payoff plan, stored in Postgres. Every
-// query is scoped to the signed-in user's id. Access tokens are encrypted, bound to their
+// query is scoped to one user's id, except the scheduled pace check's list of plan holders. Access tokens are encrypted, bound to their
 // user and Plaid Item, and decrypted only when a Plaid call needs them.
 
 const tokenContext = (userId: string, connectionId: string) => `${userId}:${connectionId}`;
@@ -120,6 +122,58 @@ export async function savePayoffPlan(userId: string, plan: PayoffPlan) {
   const updatedAt = new Date();
   await db().insert(payoffPlans).values({ userId, plan, updatedAt })
     .onConflictDoUpdate({ target: payoffPlans.userId, set: { plan, updatedAt } });
+}
+
+// Everyone with a saved payoff plan, with the email address they sign in with, for the scheduled
+// pace check. The only query that reads across users.
+export async function listPlanHolders(): Promise<{ userId: string; email: string | null }[]> {
+  return db().select({ userId: payoffPlans.userId, email: authUsers.email }).from(payoffPlans)
+    .innerJoin(authUsers, eq(authUsers.id, payoffPlans.userId)).orderBy(asc(payoffPlans.userId));
+}
+
+type PaceEmailKind = "behind" | "milestone";
+
+// Marks a pace email as sent before sending it. False when it was already sent, so each goes out once.
+export async function claimPaceEmail(userId: string, kind: PaceEmailKind, key: string): Promise<boolean> {
+  const rows = await db().insert(paceEmails).values({ userId, kind, key }).onConflictDoNothing().returning({ key: paceEmails.key });
+  return rows.length > 0;
+}
+
+// Undoes a claim when sending failed, so the next pace check tries again.
+export async function releasePaceEmail(userId: string, kind: PaceEmailKind, key: string) {
+  await db().delete(paceEmails).where(and(eq(paceEmails.userId, userId), eq(paceEmails.kind, kind), eq(paceEmails.key, key)));
+}
+
+// Forgets the pace emails sent: only the behind ones (a newly saved plan starts over), or all of
+// them (a new journey).
+export async function clearPaceEmails(userId: string, only?: "behind") {
+  await db().delete(paceEmails).where(only ? and(eq(paceEmails.userId, userId), eq(paceEmails.kind, only)) : eq(paceEmails.userId, userId));
+}
+
+// Pace emails are on until a person turns them off.
+export async function paceEmailsEnabled(userId: string): Promise<boolean> {
+  const [row] = await db().select({ enabled: accountSettings.paceEmails }).from(accountSettings).where(eq(accountSettings.userId, userId));
+  return row?.enabled ?? true;
+}
+
+export async function setPaceEmailsEnabled(userId: string, enabled: boolean) {
+  await db().insert(accountSettings).values({ userId, paceEmails: enabled })
+    .onConflictDoUpdate({ target: accountSettings.userId, set: { paceEmails: enabled } });
+}
+
+// The secret in this person's unsubscribe links, created the first time it's needed.
+export async function unsubscribeTokenFor(userId: string): Promise<string> {
+  const token = randomBytes(32).toString("base64url");
+  const [row] = await db().insert(accountSettings).values({ userId, unsubscribeToken: token })
+    .onConflictDoUpdate({ target: accountSettings.userId, set: { unsubscribeToken: sql`coalesce(${accountSettings.unsubscribeToken}, excluded.unsubscribe_token)` } })
+    .returning({ token: accountSettings.unsubscribeToken });
+  return row.token!;
+}
+
+// Turns pace emails off for whoever holds this unsubscribe token. False when nobody does.
+export async function unsubscribeByToken(token: string): Promise<boolean> {
+  const rows = await db().update(accountSettings).set({ paceEmails: false }).where(eq(accountSettings.unsubscribeToken, token)).returning({ userId: accountSettings.userId });
+  return rows.length > 0;
 }
 
 // Long enough for a Plaid token exchange plus a card fetch (20-second timeout each).

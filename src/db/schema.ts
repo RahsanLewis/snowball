@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { bigint, date, index, jsonb, pgTable, primaryKey, text, timestamp, uuid } from "drizzle-orm/pg-core";
+import { bigint, boolean, date, index, jsonb, pgTable, primaryKey, text, timestamp, uuid } from "drizzle-orm/pg-core";
 import { authUsers } from "drizzle-orm/supabase";
 import type { Card, PayoffPlan } from "../lib/types";
 
@@ -44,6 +44,24 @@ export const payoffPlans = pgTable("payoff_plans", {
   userId: uuid("user_id").primaryKey().references(() => authUsers.id, { onDelete: "cascade" }),
   plan: jsonb("plan").$type<PayoffPlan>().notNull(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+}).enableRLS();
+
+// The pace emails already sent to a person, so each goes out once. A "behind" row's key is the month
+// its slip began; a "milestone" row's key names the milestone. Saving a plan clears the behind rows,
+// and a new journey clears them all.
+export const paceEmails = pgTable("pace_emails", {
+  userId: uuid("user_id").notNull().references(() => authUsers.id, { onDelete: "cascade" }),
+  kind: text("kind", { enum: ["behind", "milestone"] }).notNull(),
+  key: text("key").notNull(),
+  sentAt: timestamp("sent_at", { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [primaryKey({ columns: [table.userId, table.kind, table.key] })]).enableRLS();
+
+// Per-person settings. Without a row, pace emails are on. The unsubscribe token is the secret in
+// each email's unsubscribe link, created when the first email is sent.
+export const accountSettings = pgTable("account_settings", {
+  userId: uuid("user_id").primaryKey().references(() => authUsers.id, { onDelete: "cascade" }),
+  paceEmails: boolean("pace_emails").notNull().default(true),
+  unsubscribeToken: text("unsubscribe_token").unique(),
 }).enableRLS();
 
 // Short per-user lease so concurrent account actions (refresh, connect, disconnect, save plan)

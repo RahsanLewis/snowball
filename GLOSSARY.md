@@ -21,7 +21,7 @@ A calculated monthly payment and payoff outcome shown for review, not yet saved.
 _Avoid_: Preview plan, quote
 
 **Payoff plan**:
-The estimate a person chose to save. It holds on to its monthly payment: when balances or rates change, the payoff month moves, not the payment. It is out of date when its cards or start month no longer match the current ones.
+The estimate a person chose to save. It holds on to its monthly payment and to the payoff projection it had when saved, which pace is measured against. It is out of date when its set of cards no longer matches the current one.
 _Avoid_: Saved estimate, stale plan, budget
 
 **Monthly payment**:
@@ -31,6 +31,34 @@ _Avoid_: Budget, contribution
 **Payoff month**:
 The month in which every card is paid off, including any trailing interest. It always follows from the monthly payment.
 _Avoid_: Target month, deadline
+
+**Planned payoff month**:
+The payoff month a payoff plan had when it was saved. It stays fixed until a plan is saved again.
+_Avoid_: Goal month, target month, original payoff month
+
+**Expected payoff month**:
+The payoff month a person is heading for at their plan's monthly payment and today's balances. It moves as balances and rates change.
+_Avoid_: Current payoff month, projected payoff month
+
+**Pace**:
+Whether a person is behind, on pace, or ahead of their payoff plan: the total owed at a month's end compared with the plan's payoff projection for that month. On pace means within 5% of one monthly payment of it. Pace is paused while the plan is out of date.
+_Avoid_: Progress, status, performance, on track
+
+**Pace check**:
+Working out pace for a month that has ended. A month has no pace when any of the plan's cards has no balance for its last day.
+_Avoid_: Verdict, review, checkpoint
+
+**Catch-up payment**:
+The lowest monthly payment that, from today's balances, still reaches the planned payoff month. Offered to a person who is behind.
+_Avoid_: Recovery payment, corrected payment
+
+**Starting total**:
+The total owed when a person first saved a payoff plan for their current set of cards. Milestones are measured from it; saving a plan again keeps it.
+_Avoid_: Original debt, baseline
+
+**Milestone**:
+A point a person has really reached on the way to being debt-free: a card that owed money at the starting total paid off, the total owed down to three quarters, half, or a quarter of the starting total, or everything paid off. Each is reached once.
+_Avoid_: Achievement, badge, streak, reward
 
 **Minimum-payment plan**:
 The estimate at the lowest monthly payment that covers every card's minimum and still clears the debt. Other estimates are compared with it.
