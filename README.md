@@ -18,7 +18,7 @@ Snowball is a local web app prototype for people who want a clearer picture of t
 - Or pick the month you want to be debt-free, and the slider moves to the payment it takes. See a good value payment marked on the slider, the savings compared with the lowest payment, the total paid, and the first month's split, then save the plan that fits.
 - Find calculation assumptions, data notes, and session limitations on the **About** page and in small (i) and * info pop-ups instead of on the main screens.
 - Signed-out visitors get a landing page: what Snowball does, a preview of the home page drawn with sample numbers (labelled as an example), how it works in three steps, and how it handles bank data. On wide screens the sign-in, sign-up, and password pages show the form beside a brand panel.
-- Use a black-and-white interface with blue as the accent (buttons, links, selection, charts, and the logo): a sidebar on wide screens and a bottom tab bar on phones, the total owed in large type beside what's next, flat outlined lists, the Plus Jakarta Sans typeface, and automatic light and dark mode. It respects the system's reduced-motion setting.
+- Use a black-and-white interface with blue as the accent (buttons, links, selection, charts, and the logo): a sidebar on wide screens and a bottom tab bar on phones, figures and lists set straight on the page and divided by hairlines rather than boxed (only controls, notices, and pop-ups keep an edge), the Plus Jakarta Sans typeface, and automatic light and dark mode. It respects the system's reduced-motion setting.
 
 ## Tech Stack
 
