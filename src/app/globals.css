@@ -518,17 +518,18 @@ dialog .actions { justify-content: flex-end; margin-top: 1.5rem; }
 .landing-note { margin-top: 1.25rem; font-size: 0.94rem; }
 
 .preview { margin: 0; }
-.preview-frame { display: flex; flex-direction: column; gap: 0.8rem; padding: 0.9rem; border-radius: calc(var(--radius) + 0.5rem); background: var(--fill); box-shadow: var(--shadow); }
-.preview-total { padding: 1.3rem 1.25rem 0; border-radius: var(--radius); background: var(--surface); box-shadow: var(--shadow); overflow: hidden; }
+/* The frame is the one box here: it marks the picture of the app off from the page around it. */
+.preview-frame { display: flex; flex-direction: column; padding: 1.5rem 1.5rem 0.5rem; border-radius: calc(var(--radius) + 0.5rem); background: var(--bg); box-shadow: var(--shadow); }
+.preview-total { margin-bottom: 1rem; }
 .preview-total .hero-amount { font-size: clamp(2rem, 6vw, 2.7rem); }
-.preview-total svg { display: block; width: calc(100% + 2.5rem); height: 4rem; margin: 0.6rem -1.25rem 0; }
-.preview-tiles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.8rem; }
+.preview-total svg { display: block; width: 100%; height: 4rem; margin-top: 0.6rem; }
+.preview-tiles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 1.5rem; border-top: 1px solid var(--line); }
 .preview .tile-value { font-size: 1.2rem; }
 .preview .row { min-height: 3.6rem; }
 .preview figcaption { margin-top: 0.7rem; text-align: center; font-size: 0.8rem; }
 
-.steps { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(15rem, 100%), 1fr)); gap: 1rem; margin: 0; padding: 0; list-style: none; }
-.steps .panel { padding: 1.4rem 1.3rem 1.5rem; }
+.steps { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(15rem, 100%), 1fr)); gap: 1.5rem 2rem; margin: 0; padding: 0; list-style: none; }
+.steps .panel { padding-top: 1.25rem; border-top: 1px solid var(--line); }
 .step-number { display: grid; place-items: center; width: 2rem; height: 2rem; margin-bottom: 0.9rem; border-radius: 50%; background: var(--accent-soft); color: var(--link); font-weight: 700; }
 .promises { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(15rem, 100%), 1fr)); gap: 1.5rem 2rem; margin: 0; padding: 0; list-style: none; }
 .promises li { padding-top: 1rem; border-top: 2px solid var(--accent); }
