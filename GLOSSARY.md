@@ -96,6 +96,14 @@ _Avoid_: Snapshots (except a single recorded day), balance log
 How much a card's balance, or the total owed, has gone up or down since the same day one month ago, shown as a percentage or an amount. Going down is good.
 _Avoid_: Performance, gain, return
 
+**Credit use**:
+A card's balance as a share of its credit limit. A card with no reported limit has none; a balance above the limit is over 100%.
+_Avoid_: Utilization, usage, credit ratio
+
+**Payoff projection**:
+The total owed at the end of each month of an estimate or payoff plan, falling to zero in the payoff month.
+_Avoid_: Forecast, schedule, amortization
+
 **Session**:
 A person's signed-in state with Snowball, from sign-in until sign-out or expiry.
 _Avoid_: Using it for saved account data

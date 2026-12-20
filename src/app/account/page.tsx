@@ -10,7 +10,7 @@ export default async function AccountPage({ searchParams }: { searchParams: Prom
   if (!user) redirect("/sign-in?next=/account");
   const passwordUpdated = (await searchParams).password === "updated";
   const methods = user.providers.map((provider) => providerNames[provider] ?? provider).join(", ") || "—";
-  return <section>
+  return <section className="narrow">
     <h1 className="page-title">Account</h1>
     {passwordUpdated && <p className="notice" role="status">Your password was updated.</p>}
     <dl className="details group">

@@ -22,7 +22,8 @@ export function Dashboard() {
   const { totalUsd, included, count } = totalOwed(data.connections);
   const next = nextPaymentDue(data.connections, dateKey(new Date()));
   return <>
-    <section className="hero">
+    <div className="overview">
+    <section className="hero hero-panel">
       <h1 className="label">Total owed <InfoTip label="About this total">
         Combined USD balance from your last refresh{included < count ? `; ${count - included} of ${count} cards without a USD balance aren’t included` : ""}. <Link href="/about#data">About your data</Link>
       </InfoTip></h1>
@@ -40,12 +41,13 @@ export function Dashboard() {
       </div>}
       <PlanSummary connections={data.connections} />
     </div>
+    </div>
     <section aria-labelledby="cards-title">
       <header className="section-head">
         <h2 id="cards-title">Cards</h2>
         <div className="actions">
-          <button className="text-button" disabled={disabled} onClick={() => void refresh()}>Refresh</button>
-          <button className="text-button" disabled={disabled} onClick={() => void connect()}>Connect card</button>
+          <button className="secondary" disabled={disabled} onClick={() => void refresh()}>Refresh</button>
+          <button className="primary" disabled={disabled} onClick={() => void connect()}>Connect card</button>
         </div>
       </header>
       <CardGroups />

@@ -282,7 +282,7 @@ export function PayoffPlanPanel() {
   }
 
   const waiting = connectionsLoading || (loading && !ready);
-  return <section aria-labelledby="payoff-title" aria-busy={waiting || saving}>
+  return <section className="narrow" aria-labelledby="payoff-title" aria-busy={waiting || saving}>
     <h1 className="page-title" id="payoff-title">Payoff plan</h1>
     {waiting ? <p className="muted" role="status">Loading…</p>
       : !hasCards ? <div className="empty-inline">

@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore, type CSSProperties } from "react";
 import { cardKey } from "@/lib/balance-history";
 import { fetchJson, PAGE_LOAD_TIMEOUT_MS } from "@/lib/fetch-json";
 import { dueDate, money } from "@/lib/format";
@@ -83,6 +83,9 @@ function SortControl({ sort }: { sort: CardSort }) {
   </div>;
 }
 
+// A steady green-to-blue hue for a card's stand-in artwork, from its name and last digits.
+const cardHue = (card: Card) => 140 + [...`${card.name}${card.mask ?? ""}`].reduce((sum, letter) => (sum * 31 + letter.charCodeAt(0)) % 100, 7);
+
 // One card's row. details: what the muted line under its name says.
 // The card's link covers the whole row; the balance change is a separate button on top of it.
 function CardRow({ connection, card, details }: { connection: Connection; card: Card; details: (string | null)[] }) {
@@ -90,6 +93,7 @@ function CardRow({ connection, card, details }: { connection: Connection; card: 
   const line = details.filter(Boolean).join(" · ");
   return <li>
     <div className="row">
+      <span className="card-art" aria-hidden="true" style={{ "--hue": cardHue(card) } as CSSProperties} />
       <span className="row-main"><Link className="row-title row-link" href={cardHref(card.id)}>{card.name}</Link>{line && <span className="muted">{line}</span>}</span>
       <span className="row-side">
         <span className="amount">{money(card.balance, card.currency)}</span>
@@ -158,13 +162,13 @@ export function CardDetail() {
   }
 
   if (loading || leaving) return <p className="muted" role="status">{leaving ? "Disconnecting…" : "Loading…"}</p>;
-  if (!connection || !card) return <>
+  if (!connection || !card) return <div className="narrow">
     <Link className="back" href="/"><span aria-hidden="true">‹</span> Cards</Link>
     <h1 className="page-title">Card not found</h1>
     <p className="muted subtitle">It may have been disconnected, or the server restarted.</p>
-  </>;
+  </div>;
 
-  return <>
+  return <div className="narrow">
     <Link className="back" href="/"><span aria-hidden="true">‹</span> Cards</Link>
     <section className="hero">
       <h1 className="page-title">{card.name}</h1>
@@ -218,7 +222,7 @@ export function CardDetail() {
         <button className="danger" disabled={disabled} onClick={() => void confirmDisconnect()}>Disconnect</button>
       </div>
     </dialog>
-  </>;
+  </div>;
 }
 
 const monthName = (statement: StatementSummary) =>
