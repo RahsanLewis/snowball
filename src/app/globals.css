@@ -478,18 +478,6 @@ dialog .actions { justify-content: flex-end; margin-top: 1.5rem; }
 .use-bar.is-high > span { background: var(--danger); }
 .use-detail .use-bar { margin: 0.35rem 0 0 auto; }
 
-/* Debt split: one stacked bar in each card's shade of grey, then a line per card. */
-.split { margin-bottom: 2.5rem; }
-.split-bar { display: flex; gap: 2px; height: 0.75rem; border-radius: 999px; overflow: hidden; }
-.split-bar > span { flex-basis: 0; min-width: 3px; background: hsl(0 0% var(--shade)); }
-.split-legend { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(17rem, 100%), 1fr)); gap: 0.45rem 2rem; margin: 1rem 0 0; padding: 0; list-style: none; font-size: 0.94rem; }
-.split-legend li { display: flex; align-items: center; gap: 0.55rem; min-width: 0; }
-.split-dot { flex: none; width: 0.65rem; height: 0.65rem; border-radius: 50%; background: hsl(0 0% var(--shade)); }
-.split-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-@media (prefers-color-scheme: dark) {
-  .split-bar > span, .split-dot { background: hsl(0 0% calc(var(--shade) + 18%)); }
-}
-
 /* Plan: the planner beside its projection when there is room. */
 .plan-grid { display: grid; gap: 0 3.5rem; }
 .plan-grid > * { min-width: 0; }

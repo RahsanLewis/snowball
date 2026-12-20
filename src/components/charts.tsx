@@ -1,15 +1,14 @@
 "use client";
 
-import { useId, type CSSProperties } from "react";
+import { useId } from "react";
 import { Area, AreaChart, CartesianGrid, ComposedChart, Line, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import type { SeriesPoint } from "@/lib/balance-history";
 import { dollars, dueDate, money, monthLabel } from "@/lib/format";
 import type { ProjectionPoint } from "@/lib/payoff-plan";
-import { creditUse, debtSplit } from "@/lib/summary";
-import type { Card, Connection } from "@/lib/types";
+import { creditUse } from "@/lib/summary";
+import type { Card } from "@/lib/types";
 
-// A steady shade of grey for a card, from its name and last digits: its artwork and its part of
-// the debt split share it.
+// A steady shade of grey for a card's stand-in artwork, from its name and last digits.
 export const cardShade = (card: Card) => `${24 + [...`${card.name}${card.mask ?? ""}`].reduce((sum, letter) => (sum * 31 + letter.charCodeAt(0)) % 36, 7)}%`;
 
 const percent = (share: number) => `${Math.round(share * 100)}%`;
@@ -34,24 +33,6 @@ export function CreditUseBar({ card }: { card: Card }) {
 export function creditUseLabel(card: Card): string | null {
   const use = creditUse(card);
   return use === null ? null : `${percent(use)} of limit used`;
-}
-
-// How the total owed divides between cards: one stacked bar, and a line for each card.
-export function DebtSplit({ connections }: { connections: Connection[] }) {
-  const split = debtSplit(connections);
-  if (split.length < 2) return null;
-  const shade = (card: Card) => ({ "--shade": cardShade(card) }) as CSSProperties;
-  return <section className="panel split" aria-labelledby="split-title">
-    <h2 className="panel-title" id="split-title">Debt by card</h2>
-    <div className="split-bar" aria-hidden="true">{split.map(({ card, connection, share }) =>
-      <span key={`${connection.id}/${card.id}`} style={{ ...shade(card), flexGrow: share }} />)}</div>
-    <ul className="split-legend">{split.map(({ card, connection, share }) => <li key={`${connection.id}/${card.id}`}>
-      <span className="split-dot" aria-hidden="true" style={shade(card)} />
-      <span className="split-name">{card.name}</span>
-      <span className="muted">{share < 0.005 ? "under 1%" : percent(share)}</span>
-      <span className="amount">{money(card.balance, card.currency)}</span>
-    </li>)}</ul>
-  </section>;
 }
 
 // A balance history line. compact: no axes, for the total's panel on the home page.
