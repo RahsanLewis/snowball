@@ -4,7 +4,7 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState, ty
 import { usePathname, useRouter } from "next/navigation";
 import { usePlaidLink } from "react-plaid-link";
 import type { PlaidLinkOnSuccessMetadata } from "react-plaid-link";
-import type { BalanceChanges } from "@/lib/balance-history";
+import type { BalanceHistoryView } from "@/lib/balance-history";
 import { anyDueForRefresh } from "@/lib/refresh";
 import { fetchJson, PAGE_LOAD_TIMEOUT_MS } from "@/lib/fetch-json";
 import type { Connection, DashboardData } from "@/lib/types";
@@ -63,8 +63,8 @@ const AUTO_REFRESH_BUSY = "Updating card details";
 type Message = { text: string; path: string };
 type Connections = {
   data: DashboardData;
-  // Balance changes for the current connections; null until loaded or when they can't be.
-  changes: BalanceChanges | null;
+  // Balance changes and chart series for the current connections; null until loaded or when they can't be.
+  changes: BalanceHistoryView | null;
   loading: boolean;
   busy: string | null;
   message: Message | null;
@@ -86,7 +86,7 @@ export function useConnections(): Connections {
 // Loads connections only for a signed-in user, and clears them on sign-out.
 export function ConnectionsProvider({ enabled, children }: { enabled: boolean; children: ReactNode }) {
   const [data, setData] = useState<DashboardData>({ connections: [] });
-  const [changes, setChanges] = useState<BalanceChanges | null>(null);
+  const [changes, setChanges] = useState<BalanceHistoryView | null>(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState<string | null>(null);
   const [message, setMessage] = useState<Message | null>(null);
@@ -167,7 +167,7 @@ export function ConnectionsProvider({ enabled, children }: { enabled: boolean; c
     setChanges(null);
     if (!enabled || loading || !data.connections.length) return;
     let active = true;
-    api<BalanceChanges>("/api/balance-history", "GET", undefined, true).then((result) => { if (active) setChanges(result); }).catch(() => {});
+    api<BalanceHistoryView>("/api/balance-history", "GET", undefined, true).then((result) => { if (active) setChanges(result); }).catch(() => {});
     return () => { active = false; };
   }, [enabled, loading, data]);
 

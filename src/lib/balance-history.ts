@@ -101,6 +101,62 @@ export function balanceChanges(connections: Connection[], history: HistoryDay[],
   return result;
 }
 
+// The days a balance history chart covers, counting back from today.
+export const SERIES_DAYS = 365;
+export type SeriesPoint = { day: string; cents: number };
+export type BalanceSeries = {
+  // Keyed by cardKey(connectionId, cardId): the card's saved days in the last year, oldest first,
+  // then today's balance. Empty without an earlier day.
+  cards: Record<string, SeriesPoint[]>;
+  // The USD cards that have history, added together day by day from the first day they all have
+  // one; a card keeps its last saved balance on days it has none. included of count says how many
+  // cards that is. Null when no card has history.
+  total: { points: SeriesPoint[]; included: number; count: number } | null;
+};
+
+// What the balance history API serves: the changes, and the series for charts.
+export type BalanceHistoryView = BalanceChanges & { series: BalanceSeries };
+
+// Balance history for charts: each card's, and the total's.
+export function balanceSeries(connections: Connection[], history: HistoryDay[], today: string): BalanceSeries {
+  const from = toDate(toDay(today) - SERIES_DAYS);
+  const byCard = new Map<string, SeriesPoint[]>();
+  for (const { connectionId, cardId, day, cents: amount } of history.filter((item) => item.day >= from && item.day < today).sort((a, b) => a.day.localeCompare(b.day))) {
+    const key = cardKey(connectionId, cardId);
+    const list = byCard.get(key);
+    if (list) list.push({ day, cents: amount }); else byCard.set(key, [{ day, cents: amount }]);
+  }
+  const cards = connections.flatMap((connection) => connection.cards.map((card) => ({ card, key: cardKey(connection.id, card.id) })));
+  const known = (balance: number | null): balance is number => balance !== null && Number.isFinite(balance);
+
+  const result: BalanceSeries = { cards: {}, total: null };
+  for (const { card, key } of cards) {
+    const earlier = byCard.get(key);
+    result.cards[key] = earlier && known(card.balance) ? [...earlier, { day: today, cents: cents(card.balance) }] : [];
+  }
+
+  const usd = cards.filter(({ card }) => card.currency === "USD" && known(card.balance));
+  const charted = usd.filter(({ key }) => result.cards[key].length > 0);
+  if (charted.length) {
+    const start = Math.max(...charted.map(({ key }) => toDay(result.cards[key][0].day)));
+    const end = toDay(today);
+    const next = charted.map(() => 0);
+    const points: SeriesPoint[] = [];
+    for (let day = start; day <= end; day++) {
+      const date = toDate(day);
+      let sum = 0;
+      charted.forEach(({ key }, index) => {
+        const own = result.cards[key];
+        while (next[index] + 1 < own.length && own[next[index] + 1].day <= date) next[index]++;
+        sum += own[next[index]].cents;
+      });
+      points.push({ day: date, cents: sum });
+    }
+    result.total = { points, included: charted.length, count: usd.length };
+  }
+  return result;
+}
+
 // How a comparison reads: the direction, and a percentage unless the earlier balance was $0 or less.
 export type Change = { direction: "up" | "down" | "none"; deltaCents: number; percent: number | null };
 export function describeChange({ thenCents, nowCents }: Comparison): Change {

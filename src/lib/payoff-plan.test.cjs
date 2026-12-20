@@ -234,6 +234,32 @@ test("target month validation handles year boundaries, UTC, and supported limits
   assert.equal(calculatePlan(connections, duration, date).targetMonth, "2027-11");
 });
 
+test("the payoff projection starts at today's total and falls to zero in the payoff month", () => {
+  const result = payoffModel(connections, now);
+  for (const payment of [result.lowestCents, result.goodValueCents ?? result.lowestCents, result.highestCents]) {
+    const estimate = result.estimate(payment);
+    const projection = result.projection(payment);
+    assert.deepEqual(projection[0], { month: "2026-11", cents: 690000 }, "today's balances under the start month");
+    assert.equal(projection.at(-1).month, estimate.estimatedPayoffMonth);
+    assert.equal(projection.at(-1).cents, 0);
+    assert.deepEqual(projection.map((point) => point.month), projection.map((_point, index) => addMonths("2026-11", index)), "one point a month, in order");
+    assert.ok(projection.every((point) => Number.isSafeInteger(point.cents) && point.cents >= 0));
+    // What was paid is what was owed plus interest.
+    assert.equal(estimate.totalPaidCents, 690000 + estimate.interestCents);
+  }
+  const fast = result.projection(result.highestCents);
+  const slow = result.projection(result.lowestCents);
+  assert.ok(fast.length < slow.length, "a higher payment finishes sooner");
+  assert.ok(fast.slice(1).every((point, index) => point.cents <= slow[index + 1].cents), "and never owes more along the way");
+});
+
+test("a projection is one month long when everything is paid in the first month, and rejects payments outside the range", () => {
+  const single = payoffModel([{ id: "one", institution: "Bank", cards: [card("only", 20, 0, 1000)] }], now);
+  assert.deepEqual(single.projection(single.highestCents), [{ month: "2026-11", cents: 2000 }, { month: "2026-12", cents: 0 }]);
+  const result = payoffModel(connections, now);
+  for (const payment of [result.lowestCents - 100, result.highestCents + 100, 1.5, NaN]) assert.throws(() => result.projection(payment), /within the range/);
+});
+
 const slider = (cards) => payoffModel([{ id: "one", institution: "Bank", cards }], now);
 
 test("a monthly payment gives a payoff month and interest; paying more is never later or costlier", () => {

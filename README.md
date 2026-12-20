@@ -9,6 +9,7 @@ Snowball is a local web app prototype for people who want a clearer picture of t
 - See what matters at a glance on the **Cards** home page: total USD owed, the next payment due, your payoff plan's monthly payment, and every card grouped by institution.
 - Sort the cards by balance, APR, or payment due date in one list across banks, and reverse the order with the arrow. The APR is the one the payoff plan uses, and the APR or due date appears on each row. Cards without a value to sort by (such as a past due date or nothing owed, when sorting by due date) stay at the bottom. The choice is remembered in this browser; choose **Bank** to group them again.
 - See a **balance change** like "▼ 12.3% from last month" next to the total owed, each card in the list, and each card page. Going down is green, going up is red. It compares today's balance with the same day a month ago. Select any of them to switch them all between a percentage and an amount; the choice is remembered in this browser. On phones, card rows leave out "from last month".
+- See your own data drawn and summarised: a **balance history** line under the total owed and on each card page (up to the last 365 days; the total adds the USD cards that have history, from the first day they all have one, and says when that isn't every card), each card's share of the total owed on its row in the card list (such as "42% of debt", with two or more cards that owe money), a **credit use** bar on every card with a reported limit (red from 90% of the limit), and a **payoff projection** on the Plan page: the total owed at the end of each month at the chosen payment, against the lowest payment's, redrawn as the slider moves. When the lowest payment runs much longer, the chart stops at 2.5 times the chosen plan's length (at least 30 months) and says so.
 - Open a card for its balance, credit limit, APRs (or a derived APR, marked with a * that explains how it was worked out), minimum payment, due date, latest statement, payments since it, grace-period status, and last-fetched time.
 - Connecting a bank asks once for card details, transactions, and (where the bank offers them) statements. Snowball never asks a connected bank for more access, and no page shows what each bank shares; refresh still saves it, and it decides whether transactions are read and statements listed. Statements a bank shares are listed on the card page and open as PDFs streamed from Plaid, never stored; card pages never ask for statements, and Snowball never asks anyone to upload one.
 - Refresh available details and disconnect institutions (with confirmation) with all their linked cards.
@@ -25,6 +26,7 @@ Snowball is a local web app prototype for people who want a clearer picture of t
 - React
 - TypeScript
 - Plain CSS
+- Recharts for the balance history and payoff projection charts
 - React Plaid Link
 
 **Backend**
@@ -178,7 +180,7 @@ snowball/
 │   ├── app/
 │   │   ├── api/
 │   │   │   ├── payoff-plan/route.ts     # Save and read the payoff plan
-│   │   │   ├── balance-history/route.ts  # Balance changes for every card and the total
+│   │   │   ├── balance-history/route.ts  # Balance changes and chart series for every card and the total
 │   │   │   ├── connections/route.ts      # Read, refresh, and disconnect
 │   │   │   ├── statements/route.ts       # List one card's statements
 │   │   │   ├── statements/[connectionId]/[statementId]/route.ts # Stream one statement PDF
@@ -211,19 +213,20 @@ snowball/
 │   │   ├── app-header.tsx               # Logo and navigation: sidebar, or top bar and bottom tab bar
 │   │   ├── auth-form.tsx                # Shared sign-in form and Google button
 │   │   ├── balance-change.tsx           # Balance change label that switches between % and $
-│   │   ├── cards.tsx                    # Card list and sorting, card detail, statements
+│   │   ├── cards.tsx                    # Card list with each card's share of the debt, sorting, card detail, statements
+│   │   ├── charts.tsx                   # Balance history and payoff projection charts, credit use bar
 │   │   ├── connections-provider.tsx     # Shared connections, Plaid Link (and OAuth resume), status messages
-│   │   ├── dashboard.tsx                # Cards home page: total, next payment, plan summary, cards
+│   │   ├── dashboard.tsx                # Cards home page: total and its history, next payment, plan summary, cards
 │   │   ├── info-tip.tsx                 # (i) and * info pop-ups
 │   │   ├── landing.tsx                  # Signed-out home
 │   │   ├── oauth-return.tsx             # OAuth return status, or an expired-connection message
-│   │   └── payoff-plan.tsx              # Payment slider, month picker, live estimate, plan summary
+│   │   └── payoff-plan.tsx              # Payment slider, month picker, live estimate, payoff projection, plan summary
 │   ├── proxy.ts                         # Session refresh and private-page redirects
 │   └── lib/
 │       ├── auth.ts                      # Current user, redirect safety, auth error messages
 │       ├── auth.test.cjs                # Auth helper tests
-│       ├── balance-history.ts           # Rebuilt balances and balance changes
-│       ├── balance-history.test.cjs     # Worked rebuild, month-back, and change tests
+│       ├── balance-history.ts           # Rebuilt balances, balance changes, and chart series
+│       ├── balance-history.test.cjs     # Worked rebuild, month-back, change, and series tests
 │       ├── balance-history-api.test.cjs # Recording, rebuilding, history API, and disconnect tests
 │       ├── derived-apr.ts               # Derived APRs from recent interest charges
 │       ├── derived-apr.test.cjs         # Worked derivation and cross-check tests
@@ -242,16 +245,16 @@ snowball/
 │       ├── sort-cards.test.cjs          # Sort order, missing values, and remembered choice tests
 │       ├── statement-access.ts          # Ownership and access check for statement routes
 │       ├── statements-api.test.cjs      # Statement list and PDF route tests
-│       ├── payoff-plan.ts               # Rate balances, holds, daily payoff simulation, payment range, and slider stops
-│       ├── payoff-plan.test.cjs         # Calculator and ranking tests
+│       ├── payoff-plan.ts               # Rate balances, holds, daily payoff simulation, payoff projection, payment range, and slider stops
+│       ├── payoff-plan.test.cjs         # Calculator, ranking, and projection tests
 │       ├── payoff-plan-api.test.cjs     # API, sign-in requirement, and user isolation tests
 │       ├── connections-api.test.cjs     # Connect, refresh, automatic refresh, disconnect, and failure-handling tests
 │       ├── store.ts                     # Account data in Postgres: connections, balance history, payoff plan, account lock
 │       ├── store.test.cjs               # Account lock, encryption-at-rest, saved access, and migration tests
 │       ├── test-db.cjs                  # Test helper: PGlite with the real migrations
 │       ├── supabase/server.ts           # Server-only Supabase client
-│       ├── summary.ts                   # Total owed and next payment due
-│       ├── summary.test.cjs             # Total owed and next payment tests
+│       ├── summary.ts                   # Total owed, next payment due, credit use, and debt split
+│       ├── summary.test.cjs             # Total owed, next payment, credit use, and debt split tests
 │       └── types.ts
 ├── docs/agents/                     # Agent skill settings: issue tracker, triage labels, domain docs
 ├── drizzle/                         # SQL migrations (0001 removes Sandbox data) and snapshots
