@@ -8,9 +8,9 @@ import type { ProjectionPoint } from "@/lib/payoff-plan";
 import { creditUse, debtSplit } from "@/lib/summary";
 import type { Card, Connection } from "@/lib/types";
 
-// A steady green-to-blue hue for a card, from its name and last digits: its artwork and its part of
+// A steady blue-to-violet hue for a card, from its name and last digits: its artwork and its part of
 // the debt split share it.
-export const cardHue = (card: Card) => 140 + [...`${card.name}${card.mask ?? ""}`].reduce((sum, letter) => (sum * 31 + letter.charCodeAt(0)) % 100, 7);
+export const cardHue = (card: Card) => 200 + [...`${card.name}${card.mask ?? ""}`].reduce((sum, letter) => (sum * 31 + letter.charCodeAt(0)) % 70, 7);
 
 const percent = (share: number) => `${Math.round(share * 100)}%`;
 const compactDollars = (value: number) => new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", notation: "compact", maximumFractionDigits: 1 }).format(value);
