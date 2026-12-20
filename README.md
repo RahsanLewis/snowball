@@ -17,7 +17,7 @@ Snowball is a local web app prototype for people who want a clearer picture of t
 - Calculate an Avalanche payoff plan on the **Plan** page by sliding to, or typing, what you can pay each month. The debt-free month and estimated interest change as you drag.
 - Or pick the month you want to be debt-free, and the slider moves to the payment it takes. See a good value payment marked on the slider, the savings compared with the lowest payment, the total paid, and the first month's split, then save the plan that fits.
 - Find calculation assumptions, data notes, and session limitations on the **About** page and in small (i) and * info pop-ups instead of on the main screens.
-- Use a calm, blue-branded interface: a sidebar on wide screens and a bottom tab bar on phones, the total owed in a blue panel beside what's next, raised white lists, the Plus Jakarta Sans typeface, and automatic light and dark mode. It respects the system's reduced-motion setting.
+- Use a black-and-white interface with blue as the accent (buttons, links, selection, charts, and the logo): a sidebar on wide screens and a bottom tab bar on phones, the total owed in large type beside what's next, flat outlined lists, the Plus Jakarta Sans typeface, and automatic light and dark mode. It respects the system's reduced-motion setting.
 
 ## Tech Stack
 
