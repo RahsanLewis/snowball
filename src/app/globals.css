@@ -251,6 +251,13 @@ a.tile:hover .tile-label { color: var(--text); }
 .tile > .muted:last-child, .tile > .link-text { font-size: 0.87rem; overflow-wrap: anywhere; }
 .flag { color: var(--link); }
 
+/* A setting with its switch button, on the Account page. */
+.setting { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.75rem 1.5rem; padding: 1rem 0; border-top: 1px solid var(--line); }
+.setting > div { flex: 1 1 16rem; }
+.setting p { margin: 0; }
+.setting-title { font-weight: 600; }
+.setting .muted { font-size: 0.87rem; font-weight: 400; }
+
 /* Pace: behind is red, on pace and ahead are green, as with balance changes. */
 .pace-line { font-size: 0.87rem; font-weight: 500; }
 .pace-line .muted { font-weight: 400; }

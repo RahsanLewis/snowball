@@ -31,6 +31,7 @@ export default function AboutPage() {
       <li>Between checks, the Plan page shows what the plan has you owing by the end of this month next to what you owe today.</li>
       <li><strong>Milestones</strong> are counted from the total you owed when you first saved a plan for your current cards: a card that owed money then reaching $0, the total falling by a quarter, half, and three quarters, and everything paid off. Each is reached once, at a month’s end. Saving a different payment keeps them; they start over when your set of cards changes or after everything was paid off.</li>
       <li>Pace is paused while a plan needs an update, and a plan saved before pace existed has none until it’s saved again.</li>
+      <li>Where pace emails are set up, Snowball emails you once when you fall behind (not again until you’re back on pace or save a plan again) and when you reach a milestone. The emails never include amounts, card names, or bank names. Turn them off from <Link href="/account">Account</Link> or the link in any of them.</li>
     </ul>
 
     <h2 id="data">Your card data</h2>
