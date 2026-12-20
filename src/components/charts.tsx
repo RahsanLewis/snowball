@@ -4,9 +4,10 @@ import { useId } from "react";
 import { Area, AreaChart, CartesianGrid, ComposedChart, Line, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import type { SeriesPoint } from "@/lib/balance-history";
 import { dollars, dueDate, money, monthLabel } from "@/lib/format";
+import type { MonthCheck } from "@/lib/pace";
 import type { ProjectionPoint } from "@/lib/payoff-plan";
 import { creditUse } from "@/lib/summary";
-import type { Card } from "@/lib/types";
+import type { Card, SavedProjectionPoint } from "@/lib/types";
 
 // A steady shade of grey for a card's stand-in artwork, from its name and last digits.
 export const cardShade = (card: Card) => `${24 + [...`${card.name}${card.mask ?? ""}`].reduce((sum, letter) => (sum * 31 + letter.charCodeAt(0)) % 36, 7)}%`;
@@ -98,6 +99,42 @@ export function PayoffProjectionChart({ chosen, lowest, paymentCents, lowestCent
     <ul className="chart-legend">
       <li><span className="legend-line" aria-hidden="true" />{dollars(paymentCents)} a month: debt-free by {monthLabel(payoff)}</li>
       {compare && <li className="muted"><span className="legend-line is-dashed" aria-hidden="true" />Lowest payment, {dollars(lowestCents)}: {monthLabel(lowestPayoff)}{shown < lowest.length ? " (continues past this chart)" : ""}</li>}
+    </ul>
+  </>;
+}
+
+// The longest stretch of a saved plan the pace chart draws.
+const PACE_CHART_MONTHS = 60;
+
+// Pace: the saved plan's payoff projection (dashed) against what was really owed at each month's
+// end, ending with today's total under the current month. Months that couldn't be checked leave a
+// gap that the line bridges.
+export function PaceChart({ planned, checks, today }: { planned: SavedProjectionPoint[]; checks: MonthCheck[]; today: { month: string; cents: number } }) {
+  const owed = new Map<string, number>([[planned[0].month, planned[0].cents]]);
+  for (const check of checks) if (check.owedCents !== null) owed.set(check.month, check.owedCents);
+  owed.set(today.month, today.cents);
+  const plannedAt = new Map(planned.map((point) => [point.month, point.cents]));
+  const months = [...new Set([...planned.map((point) => point.month), ...owed.keys()])].sort().slice(0, PACE_CHART_MONTHS);
+  const data = months.map((month) => ({ month, planned: (plannedAt.get(month) ?? 0) / 100, owed: owed.has(month) ? owed.get(month)! / 100 : undefined }));
+  const payoff = planned[planned.length - 1].month;
+  return <>
+    <figure className="chart chart-pace">
+      <figcaption className="sr-only">Your plan against what you owed: {dollars(planned[0].cents)} when the plan was saved in {monthLabel(planned[0].month)}, planned to reach zero in {monthLabel(payoff)}; {dollars(today.cents)} owed today.</figcaption>
+      <ResponsiveContainer width="100%" height="100%">
+        <ComposedChart data={data} margin={{ top: 6, right: 8, bottom: 0, left: 0 }}>
+          <CartesianGrid vertical={false} stroke="var(--line)" />
+          <XAxis dataKey="month" tickFormatter={shortMonth} tickLine={false} axisLine={false} minTickGap={40} tick={axisTick} />
+          <YAxis domain={[0, "auto"]} tickFormatter={compactDollars} tickLine={false} axisLine={false} width={56} tick={axisTick} />
+          <Tooltip {...tooltipStyle} cursor={{ stroke: "var(--control)", strokeOpacity: 0.5 }} labelFormatter={(month) => monthLabel(String(month))}
+            formatter={(value, name) => [money(Number(value), "USD"), name === "planned" ? "Your plan" : "You owed"]} />
+          <Line type="linear" dataKey="planned" stroke="var(--control)" strokeWidth={1.5} strokeDasharray="5 4" dot={false} isAnimationActive={false} />
+          <Line type="linear" dataKey="owed" stroke="var(--chart-line)" strokeWidth={2.25} dot={{ r: 2.5 }} connectNulls isAnimationActive={false} />
+        </ComposedChart>
+      </ResponsiveContainer>
+    </figure>
+    <ul className="chart-legend">
+      <li><span className="legend-line" aria-hidden="true" />What you owed at each month’s end, and today</li>
+      <li className="muted"><span className="legend-line is-dashed" aria-hidden="true" />Your plan as saved: debt-free by {monthLabel(payoff)}{months.length < planned.length ? " (continues past this chart)" : ""}</li>
     </ul>
   </>;
 }

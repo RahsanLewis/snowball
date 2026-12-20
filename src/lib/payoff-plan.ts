@@ -1,4 +1,4 @@
-import type { Card, Connection, PayoffPlan, PlanPayment, StatementFacts } from "./types";
+import type { Card, Connection, PayoffPlan, PlanPayment, SavedProjectionPoint, StatementFacts } from "./types";
 
 export function monthKey(date: Date): string {
   return `${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, "0")}`;
@@ -141,6 +141,8 @@ function simulate(debts: Debt[], budget: number, months: number, now: Date) {
   let initialPayments: PlanPayment[] = [];
   // The total owed at the end of each month, for the payoff projection.
   const monthEndCents: number[] = [];
+  // The interest posted so far at the end of each month.
+  const monthEndInterestCents: number[] = [];
   const accrue = () => { for (const rates of cards) for (const rate of rates) rate.accrued += (rate.cents + rate.accrued) * rate.apr / 36500; };
   const owed = (card: number) => cards[card].reduce((sum, rate) => sum + rate.cents, 0);
   const pay = (card: number, rates: Rate[], cents: number) => {
@@ -201,19 +203,20 @@ function simulate(debts: Debt[], budget: number, months: number, now: Date) {
     }
     totalPaidCents += budget - left;
     monthEndCents.push(debts.reduce((sum, _debt, card) => sum + owed(card), 0));
+    monthEndInterestCents.push(interestCents);
     if (!safeCents(interestCents) || !safeCents(totalPaidCents) || cards.some((rates) => rates.some((rate) => !safeCents(rate.cents)))) return null;
     if (month === 1) initialPayments = debts.map(({ minimumCents: _minimum, dueDay: _due, closeDay: _close, statement: _statement, rates, ...debt }, card) => ({
       ...debt, rates: rates.map(({ type, apr, cents }) => ({ type, apr, balanceCents: cents })), paymentCents: paid[card] }));
     // Paid off once nothing is owed and no interest is waiting to post (a card in grace has its waived).
     if (cards.every((rates, card) => rates.every((rate) => rate.cents === 0 && (states[card].grace || Math.round(rate.accrued) === 0)))) {
-      return { interestCents, totalPaidCents, initialPayments, payoffMonths: month, monthEndCents };
+      return { interestCents, totalPaidCents, initialPayments, payoffMonths: month, monthEndCents, monthEndInterestCents };
     }
   }
   return null;
 }
 
 const MAX_MONTHS = 1200;
-export type Estimate = Omit<PayoffPlan, "sourceFingerprint">;
+export type Estimate = Omit<PayoffPlan, "sourceFingerprint" | "projection" | "journey">;
 type Outcome = NonNullable<ReturnType<typeof simulate>>;
 
 // Paying every balance plus up to 62 days of daily interest always covers whatever can be paid off.
@@ -239,7 +242,7 @@ function lowestPayment(debts: Debt[], months: number, now: Date, step: number, l
 
 function toEstimate(outcome: Outcome, paymentCents: number, duration: number, now: Date): Estimate {
   const startMonth = monthKey(now);
-  return { version: 3, years: Math.floor(duration / 12), months: duration % 12, startMonth, targetMonth: addMonths(startMonth, duration),
+  return { version: 4, years: Math.floor(duration / 12), months: duration % 12, startMonth, targetMonth: addMonths(startMonth, duration),
     estimatedPayoffMonth: addMonths(startMonth, outcome.payoffMonths), monthlyBudgetCents: paymentCents,
     interestCents: outcome.interestCents, totalPaidCents: outcome.totalPaidCents,
     method: "avalanche", initialPayments: outcome.initialPayments };
@@ -275,6 +278,8 @@ export type PayoffModel = {
   // The payoff projection at any payment in that range: today's total owed under the start month,
   // then the total owed at the end of each month, down to zero in the payoff month.
   projection: (paymentCents: number) => ProjectionPoint[];
+  // The same projection with the interest posted by each month's end, as a saved plan keeps it.
+  savedProjection: (paymentCents: number) => SavedProjectionPoint[];
   // The lowest whole-dollar payment that finishes in exactly this month, or null when none does.
   paymentFor: (month: string) => number | null;
 };
@@ -315,6 +320,11 @@ export function payoffModel(connections: Connection[], now = new Date()): Payoff
     { month: startMonth, cents: owedToday },
     ...outcomeAt(paymentCents).monthEndCents.map((cents, index) => ({ month: addMonths(startMonth, index + 1), cents })),
   ];
+  const savedProjection = (paymentCents: number) => {
+    const outcome = outcomeAt(paymentCents);
+    return [{ month: startMonth, cents: owedToday, interestCents: 0 },
+      ...outcome.monthEndCents.map((cents, index) => ({ month: addMonths(startMonth, index + 1), cents, interestCents: outcome.monthEndInterestCents[index] }))];
+  };
   const latestMonth = estimate(lowestCents).estimatedPayoffMonth;
   const earliestMonth = estimate(highestCents).estimatedPayoffMonth;
 
@@ -331,7 +341,7 @@ export function payoffModel(connections: Connection[], now = new Date()): Payoff
     payments.set(month, payment);
     return payment;
   };
-  return { lowestCents, highestCents, goodValueCents: goodValuePayment(debts, lowestCents, highestCents), latestMonth, earliestMonth, estimate, projection, paymentFor };
+  return { lowestCents, highestCents, goodValueCents: goodValuePayment(debts, lowestCents, highestCents), latestMonth, earliestMonth, estimate, projection, savedProjection, paymentFor };
 }
 
 // Where each monthly payment sits on the slider. Positions follow 1 ÷ payment, much as the time to
@@ -383,4 +393,18 @@ export function parsePayment(text: string): number | null {
 export function reviewedFigures(plan: Estimate) {
   return { startMonth: plan.startMonth, payoffMonth: plan.estimatedPayoffMonth, interestCents: plan.interestCents, totalPaidCents: plan.totalPaidCents,
     firstMonthCents: plan.initialPayments.map((payment) => payment.paymentCents) };
+}
+
+// The catch-up payment: the lowest whole-dollar payment that, from today's balances, still finishes
+// by the planned payoff month. `month` is where it finishes: the planned month, or the nearest
+// earlier one a whole-dollar payment lands in. When even the highest payment finishes later than
+// planned, that payment and its month are returned with reachable false.
+export type CatchUp = { cents: number; month: string; reachable: boolean };
+export function catchUpPayment(model: PayoffModel, plannedMonth: string): CatchUp {
+  if (plannedMonth < model.earliestMonth) return { cents: model.highestCents, month: model.earliestMonth, reachable: false };
+  for (let month = plannedMonth < model.latestMonth ? plannedMonth : model.latestMonth; month >= model.earliestMonth; month = addMonths(month, -1)) {
+    const cents = model.paymentFor(month);
+    if (cents !== null) return { cents, month, reachable: true };
+  }
+  return { cents: model.highestCents, month: model.earliestMonth, reachable: true };
 }

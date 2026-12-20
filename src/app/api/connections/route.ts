@@ -1,9 +1,9 @@
 import { requireUser } from "@/lib/auth";
-import { assertSameOrigin, errorMessage, failure, json, readBody, RequestError } from "@/lib/http";
-import { addDerivedAprs, type CardTransaction } from "@/lib/derived-apr";
-import { fetchAccess, fetchCards, fetchTransactions, plaid } from "@/lib/plaid";
+import { assertSameOrigin, failure, json, readBody, RequestError } from "@/lib/http";
+import { plaid } from "@/lib/plaid";
 import { anyDueForRefresh } from "@/lib/refresh";
-import { accessTokenFor, listConnections, markConnectionError, markRefreshAttempted, removeConnection, saveAccess, saveBalanceHistory, saveCards, withAccountLock } from "@/lib/store";
+import { refreshConnections } from "@/lib/refresh-connections";
+import { accessTokenFor, listConnections, removeConnection, withAccountLock } from "@/lib/store";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -25,29 +25,7 @@ export async function POST(request: Request) {
     return await withAccountLock(user.id, async () => {
       const current = await listConnections(user.id);
       if (automatic && !anyDueForRefresh(current)) return json({ connections: current, refreshed: false });
-      await markRefreshAttempted(user.id);
-      await Promise.all(current.map(async ({ id, cards: previous, access: saved }) => {
-        let token: string;
-        let fetched: Awaited<ReturnType<typeof fetchCards>>;
-        try {
-          token = (await accessTokenFor(user.id, id))!;
-          fetched = await fetchCards(token);
-        } catch (error) { await markConnectionError(user.id, id, errorMessage(error)); return; }
-        // Access decides which prompts to show and whether transactions can be read; keep the last known value on failure.
-        let allowed = saved;
-        try { const access = await fetchAccess(token); allowed = access.allowed; await saveAccess(user.id, id, access); } catch {}
-        // The transactions read for derived APRs also rebuild balance history.
-        const read: { transactions?: CardTransaction[]; from?: string } = {};
-        const cards = await addDerivedAprs(fetched.cards, allowed, previous, async (accountIds, from, to) => {
-          read.from = from;
-          return read.transactions = await fetchTransactions(token, accountIds, from, to);
-        });
-        try { await saveCards(user.id, id, { ...fetched, cards }); }
-        catch (error) { await markConnectionError(user.id, id, errorMessage(error)); return; }
-        // Balance history is secondary: if saving it fails, the refresh still succeeded and the next one fills it in.
-        try { await saveBalanceHistory(user.id, id, { cards, fetchedAt: fetched.fetchedAt, transactions: read.transactions ?? null, from: read.from ?? fetched.fetchedAt }); }
-        catch {}
-      }));
+      await refreshConnections(user.id, current);
       return json({ connections: await listConnections(user.id), refreshed: true });
     });
   } catch (error) { return failure(error); }

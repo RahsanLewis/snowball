@@ -250,6 +250,28 @@ a.tile:hover .tile-label { color: var(--text); }
 .tile-value .per { font-size: 0.95rem; }
 .tile > .muted:last-child, .tile > .link-text { font-size: 0.87rem; overflow-wrap: anywhere; }
 .flag { color: var(--link); }
+
+/* A setting with its switch button, on the Account page. */
+.setting { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.75rem 1.5rem; padding: 1rem 0; border-top: 1px solid var(--line); }
+.setting > div { flex: 1 1 16rem; }
+.setting p { margin: 0; }
+.setting-title { font-weight: 600; }
+.setting .muted { font-size: 0.87rem; font-weight: 400; }
+
+/* Pace: behind is red, on pace and ahead are green, as with balance changes. */
+.pace-line { font-size: 0.87rem; font-weight: 500; }
+.pace-line .muted { font-weight: 400; }
+.pace-behind { color: var(--danger); }
+.pace-on_pace, .pace-ahead { color: var(--good); }
+.pace { margin-bottom: 2rem; }
+.pace p { margin: 0 0 0.6rem; }
+.pace-status { font-size: 1.45rem; font-weight: 700; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+.pace-next { font-size: 0.87rem; }
+.catch-up { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem 1rem; margin: 0 0 0.9rem; }
+.catch-up p { margin: 0; }
+.milestones-title { margin: 1.25rem 0 0.4rem; }
+.milestones { display: flex; flex-direction: column; gap: 0.3rem; margin: 0; padding: 0; list-style: none; font-size: 0.94rem; }
+.milestone-mark { margin-right: 0.5rem; color: var(--good); font-weight: 700; }
 .link-text { color: var(--link); text-decoration: none; }
 a.link-text:hover { text-decoration: underline; }
 
@@ -473,6 +495,7 @@ dialog .actions { justify-content: flex-end; margin-top: 1.5rem; }
 .chart-compact { height: 6.5rem; margin-top: 1.1rem; }
 .chart-history { height: 13rem; }
 .chart-projection { height: 16rem; }
+.chart-pace { height: 12rem; margin-top: 1rem; }
 .chart-note { margin-top: 0.4rem; font-size: 0.8rem; }
 .chart-legend { display: flex; flex-direction: column; gap: 0.3rem; margin: 0.9rem 0 0; padding: 0; list-style: none; font-size: 0.87rem; }
 .chart-legend li { display: flex; align-items: center; gap: 0.55rem; }
