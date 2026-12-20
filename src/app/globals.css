@@ -461,12 +461,11 @@ dialog .actions { justify-content: flex-end; margin-top: 1.5rem; }
 .panel { padding: 1.15rem var(--inset) 1.25rem; border-radius: var(--radius); background: var(--surface); box-shadow: var(--shadow); }
 .panel-title { margin-bottom: 0.9rem; color: var(--muted); font-size: 0.78rem; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; }
 
-/* Charts. Their lines take --chart-line: the brand blue, or white on the total's blue panel. */
+/* Charts. Their lines take --chart-line, the accent blue. */
 .chart { --chart-line: var(--accent); margin: 0; font-family: var(--font); }
 .chart-compact { height: 6.5rem; margin-top: 1.1rem; }
 .chart-history { height: 13rem; }
 .chart-projection { height: 16rem; }
-.hero-panel .chart { --chart-line: #fff; }
 .chart-note { margin-top: 0.4rem; font-size: 0.8rem; }
 .chart-legend { display: flex; flex-direction: column; gap: 0.3rem; margin: 0.9rem 0 0; padding: 0; list-style: none; font-size: 0.87rem; }
 .chart-legend li { display: flex; align-items: center; gap: 0.55rem; }
@@ -479,16 +478,16 @@ dialog .actions { justify-content: flex-end; margin-top: 1.5rem; }
 .use-bar.is-high > span { background: var(--danger); }
 .use-detail .use-bar { margin: 0.35rem 0 0 auto; }
 
-/* Debt split: one stacked bar in each card's colour, then a line per card. */
+/* Debt split: one stacked bar in each card's shade of grey, then a line per card. */
 .split { margin-bottom: 2.5rem; }
 .split-bar { display: flex; gap: 2px; height: 0.75rem; border-radius: 999px; overflow: hidden; }
-.split-bar > span { flex-basis: 0; min-width: 3px; background: hsl(var(--hue) 42% 40%); }
+.split-bar > span { flex-basis: 0; min-width: 3px; background: hsl(0 0% var(--shade)); }
 .split-legend { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(17rem, 100%), 1fr)); gap: 0.45rem 2rem; margin: 1rem 0 0; padding: 0; list-style: none; font-size: 0.94rem; }
 .split-legend li { display: flex; align-items: center; gap: 0.55rem; min-width: 0; }
-.split-dot { flex: none; width: 0.65rem; height: 0.65rem; border-radius: 50%; background: hsl(var(--hue) 42% 40%); }
+.split-dot { flex: none; width: 0.65rem; height: 0.65rem; border-radius: 50%; background: hsl(0 0% var(--shade)); }
 .split-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 @media (prefers-color-scheme: dark) {
-  .split-bar > span, .split-dot { background: hsl(var(--hue) 45% 52%); }
+  .split-bar > span, .split-dot { background: hsl(0 0% calc(var(--shade) + 18%)); }
 }
 
 /* Plan: the planner beside its projection when there is room. */

@@ -11,7 +11,7 @@ import { formatSort, parseSort, SORT_KEYS, sortCards, sortDetail, type CardSort,
 import { dateKey } from "@/lib/summary";
 import type { Card, Connection, StatementSummary } from "@/lib/types";
 import { BalanceChange } from "./balance-change";
-import { BalanceHistoryChart, cardHue, CreditUseBar, creditUseLabel } from "./charts";
+import { BalanceHistoryChart, cardShade, CreditUseBar, creditUseLabel } from "./charts";
 import { useConnections } from "./connections-provider";
 import { InfoTip } from "./info-tip";
 
@@ -91,7 +91,7 @@ function CardRow({ connection, card, details }: { connection: Connection; card: 
   const line = [...details, creditUseLabel(card)].filter(Boolean).join(" · ");
   return <li>
     <div className="row">
-      <span className="card-art" aria-hidden="true" style={{ "--hue": cardHue(card) } as CSSProperties} />
+      <span className="card-art" aria-hidden="true" style={{ "--shade": cardShade(card) } as CSSProperties} />
       <span className="row-main"><Link className="row-title row-link" href={cardHref(card.id)}>{card.name}</Link>{line && <span className="muted">{line}</span>}<CreditUseBar card={card} /></span>
       <span className="row-side">
         <span className="amount">{money(card.balance, card.currency)}</span>
