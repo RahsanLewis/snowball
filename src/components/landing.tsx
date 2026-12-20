@@ -3,9 +3,9 @@ import type { CSSProperties } from "react";
 
 // Made-up cards for the preview: name, balance, share of its limit used, and artwork hue.
 const sampleCards = [
-  { name: "Everyday Rewards", balance: "$6,240.18", use: 0.62, hue: 150 },
-  { name: "Travel Card", balance: "$4,105.50", use: 0.41, hue: 195 },
-  { name: "Store Card", balance: "$2,134.32", use: 0.85, hue: 230 },
+  { name: "Everyday Rewards", balance: "$6,240.18", use: 0.62, hue: 210 },
+  { name: "Travel Card", balance: "$4,105.50", use: 0.41, hue: 235 },
+  { name: "Store Card", balance: "$2,134.32", use: 0.85, hue: 262 },
 ];
 
 const steps = [

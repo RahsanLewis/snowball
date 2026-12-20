@@ -543,5 +543,5 @@ dialog .actions { justify-content: flex-end; margin-top: 1.5rem; }
 .promises li { padding-top: 1rem; border-top: 2px solid var(--accent); }
 .landing-cta { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 1.25rem; padding: 2rem 1.75rem; }
 .landing-cta h2 { margin: 0; }
-.landing-cta .secondary { background: #fff; color: #093f30; }
+.landing-cta .secondary { background: #fff; color: #0d2f6e; }
 .landing-cta .secondary:hover { background: rgb(255 255 255 / 0.88); }
