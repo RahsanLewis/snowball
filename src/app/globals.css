@@ -469,7 +469,7 @@ dialog .actions { justify-content: flex-end; margin-top: 1.5rem; }
 .panel { padding: 1.15rem var(--inset) 1.25rem; border-radius: var(--radius); background: var(--surface); box-shadow: var(--shadow); }
 .panel-title { margin-bottom: 0.9rem; color: var(--muted); font-size: 0.78rem; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; }
 
-/* Charts. Their lines take --chart-line: the brand green, or white on the total's green panel. */
+/* Charts. Their lines take --chart-line: the brand blue, or white on the total's blue panel. */
 .chart { --chart-line: var(--accent); margin: 0; font-family: var(--font); }
 .chart-compact { height: 6.5rem; margin-top: 1.1rem; }
 .chart-history { height: 13rem; }
