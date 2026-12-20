@@ -174,7 +174,7 @@ button:disabled { opacity: 0.4; cursor: not-allowed; }
 .footer { padding: 0 var(--gutter) 2rem; text-align: center; font-size: 0.8rem; color: var(--muted); }
 .footer a { text-decoration: none; }
 .footer a:hover { text-decoration: underline; }
-.footnote { margin: 0.9rem var(--inset) 0; color: var(--muted); font-size: 0.8rem; }
+.footnote { margin: 0.9rem 0 0; color: var(--muted); font-size: 0.8rem; }
 
 /* Big numbers */
 .hero { margin-bottom: 2.25rem; }
@@ -191,36 +191,37 @@ button:disabled { opacity: 0.4; cursor: not-allowed; }
 .per { color: var(--muted); font: 500 1.1rem var(--font); letter-spacing: 0; }
 .amount { font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
 
-/* Grouped surfaces: raised, rounded lists with dividers that start at the text. */
-.rows, .details { margin: 0; padding: 0; list-style: none; border-radius: var(--radius); background: var(--surface); box-shadow: var(--shadow); overflow: hidden; }
-.rows > li { position: relative; padding-left: var(--inset); transition: background 0.2s; }
+/* Lists: no box. Rows sit on the page, divided by hairlines; a row that links lights up on hover,
+   a little wider than its text. */
+.rows, .details { margin: 0; padding: 0; list-style: none; border-top: 1px solid var(--line); }
+.rows > li { position: relative; margin-inline: -0.75rem; padding-inline: 0.75rem; border-radius: var(--radius-sm); transition: background 0.2s; }
 .rows > li:has(.row-link:hover, a.row:hover) { background: var(--surface-hover); }
 .rows > li + li > .row { border-top: 1px solid var(--line); }
-.row { display: flex; align-items: center; gap: 0.9rem; min-height: 4.4rem; padding: 0.8rem var(--inset) 0.8rem 0; text-decoration: none; }
+.row { display: flex; align-items: center; gap: 0.9rem; min-height: 4.4rem; padding: 0.8rem 0; text-decoration: none; }
 .row.compact { min-height: 3.1rem; padding-block: 0.6rem; }
 /* The link covers the whole list item; other buttons sit on top of it. */
 a.row::after, .row-link::after { content: ""; position: absolute; inset: 0; }
 a.row:focus-visible, .row-link:focus-visible { outline: none; }
-a.row:focus-visible::after, .row-link:focus-visible::after { outline: 3px solid var(--accent); outline-offset: -3px; border-radius: var(--radius); }
+a.row:focus-visible::after, .row-link:focus-visible::after { outline: 3px solid var(--accent); outline-offset: -3px; border-radius: var(--radius-sm); }
 .row-link { color: inherit; text-decoration: none; }
 .row-main { display: flex; flex-direction: column; gap: 0.1rem; flex: 1; min-width: 0; }
 .row-title { font-weight: 600; overflow-wrap: anywhere; }
 .row-side { display: flex; flex-direction: column; align-items: flex-end; gap: 0.1rem; text-align: right; }
 .row-main .muted, .row-side .muted { font-size: 0.87rem; }
 .chev { color: var(--muted); font-size: 1.3rem; line-height: 1; opacity: 0.65; }
-.details > div { display: flex; justify-content: space-between; gap: 1.25rem; margin-left: var(--inset); padding: 0.8rem var(--inset) 0.8rem 0; }
+.details > div { display: flex; justify-content: space-between; gap: 1.25rem; padding: 0.8rem 0; }
 .details > div + div { border-top: 1px solid var(--line); }
 .details dt { flex-shrink: 0; max-width: 60%; }
 .details dd { margin: 0; min-width: 0; color: var(--muted); text-align: right; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .details small { display: block; font-size: 0.8rem; }
 
-.group { margin-bottom: 1.75rem; }
-.group-head { display: flex; align-items: center; justify-content: space-between; gap: 1rem; margin: 0 var(--inset) 0.45rem; }
-.group-head h2, .group-head h3 { color: var(--muted); font-size: 0.78rem; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; }
+.group { margin-bottom: 2.25rem; }
+.group-head { display: flex; align-items: center; justify-content: space-between; gap: 1rem; margin: 0 0 0.5rem; }
+.group-head h2, .group-head h3 { color: var(--muted); font-size: 0.8rem; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; }
 .section-head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 0.25rem 1rem; margin-bottom: 1rem; }
 .section-head h2 { font: 700 1.5rem/1.2 var(--display); letter-spacing: -0.02em; }
 /* Sorting the cards: the browser's own menu, and a button that reverses the order. */
-.sort { display: flex; align-items: center; gap: 0.5rem; margin: 0 var(--inset) 1rem; }
+.sort { display: flex; align-items: center; gap: 0.5rem; margin: 0 0 1rem; }
 .sort label { color: var(--muted); font-size: 0.87rem; }
 .sort select, .sort-order { min-height: 2.25rem; border: 0; border-radius: var(--radius-sm); background: var(--fill); color: var(--text); font: inherit; cursor: pointer; transition: background 0.2s; }
 .sort select { padding: 0 0.6rem; }
@@ -231,16 +232,19 @@ a.row:focus-visible::after, .row-link:focus-visible::after { outline: 3px solid 
 .card-art { position: relative; flex: none; width: 2.6rem; height: 1.7rem; border-radius: 0.35rem; background: linear-gradient(135deg, hsl(0 0% var(--shade)), hsl(0 0% calc(var(--shade) - 14%))); box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.14); }
 .card-art::after { content: ""; position: absolute; left: 0.3rem; bottom: 0.3rem; width: 0.55rem; height: 0.4rem; border-radius: 0.1rem; background: rgb(255 255 255 / 0.6); }
 
-/* Home: the total straight on the page with what's next beside it, when there is room. */
+/* Home: the total straight on the page, with what's next beside it when there is room (below it
+   otherwise). Nothing here is boxed: the figures are divided by hairlines. */
 .overview { display: grid; gap: 1rem; margin-bottom: 2.5rem; }
 .hero-panel { margin: 0; padding: 0.25rem 0 0; }
-.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(17rem, 100%), 1fr)); gap: 1rem; }
+.tiles { display: grid; align-content: center; border-top: 1px solid var(--line); }
+.tiles > .tile + .tile { border-top: 1px solid var(--line); }
 @media (min-width: 900px) {
   .overview { grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr); }
-  .overview .tiles { grid-template-columns: minmax(0, 1fr); }
+  .overview { gap: 2.5rem; }
+  .overview .tiles { padding-left: 2.5rem; border-top: 0; border-left: 1px solid var(--line); }
 }
-.tile { display: flex; flex-direction: column; justify-content: center; gap: 0.15rem; padding: 1.05rem var(--inset); border-radius: var(--radius); background: var(--surface); box-shadow: var(--shadow); text-decoration: none; transition: background 0.2s; }
-a.tile:hover { background: var(--surface-hover); }
+.tile { display: flex; flex-direction: column; justify-content: center; gap: 0.15rem; padding: 1rem 0; background: none; text-decoration: none; }
+a.tile:hover .tile-label { color: var(--text); }
 .tile-label { display: flex; justify-content: space-between; gap: 0.75rem; color: var(--muted); font-size: 0.87rem; font-weight: 500; }
 .tile-value { font-size: 1.45rem; font-weight: 700; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
 .tile-value .per { font-size: 0.95rem; }
@@ -274,9 +278,9 @@ a.link-text:hover { text-decoration: underline; }
 .text-button, .inline-button { border: 0; background: none; padding: 0.4rem 0; color: var(--link); font-size: 0.94rem; }
 .inline-button { padding: 0; color: inherit; font-weight: 600; text-decoration: underline; }
 .text-button:hover:not(:disabled) { text-decoration: underline; }
-/* A full-width button that looks like a one-row group, for signing out and disconnecting. */
-.row-button { width: 100%; min-height: 3.1rem; padding: 0.6rem var(--inset); border: 0; border-radius: var(--radius); background: var(--surface); box-shadow: var(--shadow); font-weight: 600; transition: background 0.2s; }
-.row-button:hover:not(:disabled) { background: var(--surface-hover); }
+/* A plain text row under a hairline, for signing out and disconnecting. */
+.row-button { display: block; width: 100%; padding: 0.9rem 0; border: 0; border-top: 1px solid var(--line); background: none; font-weight: 600; text-align: left; }
+.row-button:hover:not(:disabled) { text-decoration: underline; text-underline-offset: 0.2em; }
 .danger-text { color: var(--danger); }
 
 /* Notices: only for things that change what the user should do */
@@ -368,12 +372,8 @@ dialog .actions { justify-content: flex-end; margin-top: 1.5rem; }
   dialog .secondary { background: var(--fill-hover); }
 }
 
-/* Payoff planner: one raised panel. The payment is typed over in place, and the slider fills up to its thumb. */
-.planner { padding: 1.5rem var(--inset) 1.6rem; border-radius: var(--radius); background: var(--surface); box-shadow: var(--shadow); }
-.planner .tile, .planner .month-picker { background: var(--fill); box-shadow: none; }
-.planner .outcome-button:hover:not(:disabled) { background: var(--fill-hover); }
-.planner .month-choice:not(.is-selected, .is-unavailable):hover > span { background: var(--fill-hover); }
-@media (min-width: 600px) { .planner { padding: 1.9rem 1.75rem 2rem; } }
+/* Payoff planner: straight on the page, like the total. The payment is typed over in place, and the slider fills up to its thumb. */
+
 .payment-entry { display: flex; align-items: baseline; flex-wrap: wrap; }
 .payment-entry input { min-width: 0; max-width: 80%; padding: 0; border: 0; border-bottom: 2px dashed var(--line); border-radius: 0; background: none; color: inherit; font: inherit; letter-spacing: inherit; font-variant-numeric: inherit; }
 @supports (field-sizing: content) { .payment-entry input { width: auto !important; field-sizing: content; } }
@@ -391,20 +391,20 @@ dialog .actions { justify-content: flex-end; margin-top: 1.5rem; }
 .payment-slider input::-moz-range-thumb { width: 1.75rem; height: 1.75rem; border: 0; border-radius: 50%; background: #fff; box-shadow: 0 0 0 1px rgb(0 0 0 / 0.08), 0 2px 8px rgb(0 0 0 / 0.25); }
 /* Centered where the thumb's center would be at that payment. */
 .slider-track { position: relative; }
-.slider-mark { position: absolute; top: 50%; left: calc(0.875rem + (100% - 1.75rem) * var(--at)); width: 0.8rem; height: 0.8rem; border: 2px solid var(--surface); border-radius: 50%; background: var(--good); transform: translate(-50%, -50%); pointer-events: none; }
+.slider-mark { position: absolute; top: 50%; left: calc(0.875rem + (100% - 1.75rem) * var(--at)); width: 0.8rem; height: 0.8rem; border: 2px solid var(--bg); border-radius: 50%; background: var(--good); transform: translate(-50%, -50%); pointer-events: none; }
 .slider-ends { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 0 0.75rem; font-size: 0.87rem; font-variant-numeric: tabular-nums; }
 .good-value { display: inline-flex; align-items: center; gap: 0.35rem; }
 .good-value .text-button { font-size: inherit; }
 .good-value-dot { width: 0.5rem; height: 0.5rem; border-radius: 50%; background: var(--good); }
 .planner-note { margin-top: 0.6rem; font-size: 0.87rem; }
 .planner-note:empty { margin: 0; }
-.outcomes { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(15rem, 100%), 1fr)); gap: 0.9rem; margin-top: 1.25rem; }
+.outcomes { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(15rem, 100%), 1fr)); gap: 0 2rem; margin-top: 1.25rem; border-top: 1px solid var(--line); }
 .outcome-button { border: 0; color: inherit; text-align: left; }
-.outcome-button:hover:not(:disabled) { background: var(--surface-hover); }
+.outcome-button:hover:not(:disabled) .link-text { text-decoration: underline; }
 .planner .actions { margin-top: 1.25rem; }
 
 /* Closed sections that open in place. */
-.disclosure summary { padding: 0.45rem var(--inset); color: var(--muted); font-size: 0.94rem; font-weight: 500; cursor: pointer; }
+.disclosure summary { padding: 0.45rem 0; color: var(--muted); font-size: 0.94rem; font-weight: 500; cursor: pointer; }
 .disclosure summary:hover { color: var(--text); }
 .disclosure[open] summary { margin-bottom: 0.3rem; }
 
